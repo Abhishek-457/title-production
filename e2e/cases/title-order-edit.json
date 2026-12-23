@@ -1,0 +1,178 @@
+{
+  "id": "title-order-edit",
+  "title": "A coordinator corrects a title order without replacing its history",
+  "description": "The existing order API and detail form validate and save every editable detail while preserving identity, status and activity.",
+  "tags": [],
+  "target": "any",
+  "required": false,
+  "secrets": [],
+  "steps": [
+    {
+      "kind": "http",
+      "name": "the app answers health",
+      "method": "GET",
+      "path": "/healthz",
+      "status": 200,
+      "expect": [{ "path": "ok", "equals": true }]
+    },
+    {
+      "kind": "http",
+      "name": "an order is added with its original details",
+      "method": "POST",
+      "path": "/api/titles",
+      "body": {
+        "property": "456 Oak Ave",
+        "county": "Travis",
+        "transactionType": "purchase",
+        "buyer": "Maya Chen",
+        "seller": "Luis Ortega",
+        "lender": "First Bank",
+        "loanNumber": "LN-100",
+        "loanAmount": 420000,
+        "salesPrice": 525000,
+        "closingDate": "2026-12-31"
+      },
+      "status": 201,
+      "expect": [{ "path": "title.status", "equals": "open" }],
+      "save": { "id": "title.id", "fileNumber": "title.fileNumber" }
+    },
+    {
+      "kind": "http",
+      "name": "existing pipeline activity is recorded before the edit",
+      "method": "POST",
+      "path": "/api/titles/{{id}}/status",
+      "body": { "status": "search", "note": "County search ordered" },
+      "status": 200,
+      "expect": [{ "path": "title.status", "equals": "search" }]
+    },
+    {
+      "kind": "http",
+      "name": "the update route saves every editable detail on the existing order",
+      "method": "POST",
+      "path": "/api/titles/{{id}}",
+      "body": {
+        "property": "900 Cedar Ave",
+        "county": "Williamson",
+        "transactionType": "refinance",
+        "buyer": "Avery Jordan",
+        "seller": "Riley Smith",
+        "lender": "Second Credit Union",
+        "loanAmount": 375000.5,
+        "salesPrice": 610000,
+        "closingDate": "2027-02-28"
+      },
+      "status": 200,
+      "expect": [
+        { "path": "title.id", "equals": "{{id}}" },
+        { "path": "title.fileNumber", "equals": "{{fileNumber}}" },
+        { "path": "title.status", "equals": "search" },
+        { "path": "title.property", "equals": "900 Cedar Ave" },
+        { "path": "title.county", "equals": "Williamson" },
+        { "path": "title.transactionType", "equals": "refinance" },
+        { "path": "title.buyer", "equals": "Avery Jordan" },
+        { "path": "title.seller", "equals": "Riley Smith" },
+        { "path": "title.lender", "equals": "Second Credit Union" },
+        { "path": "title.loanNumber", "equals": "LN-100" },
+        { "path": "title.loanAmount", "equals": 375000.5 },
+        { "path": "title.salesPrice", "equals": 610000 },
+        { "path": "title.closingDate", "equals": "2027-02-28" },
+        { "path": "title.activity", "includes": { "status": "search", "note": "County search ordered" } },
+        { "path": "title.activity", "includes": { "status": "edit", "note": "Order details edited." } }
+      ]
+    },
+    {
+      "kind": "http",
+      "name": "a missing property is refused",
+      "method": "POST",
+      "path": "/api/titles/{{id}}",
+      "body": { "county": "Travis" },
+      "status": 400,
+      "expect": [{ "path": "error", "equals": "Add a property and county." }]
+    },
+    {
+      "kind": "http",
+      "name": "a missing county is refused",
+      "method": "POST",
+      "path": "/api/titles/{{id}}",
+      "body": { "property": "900 Cedar Ave" },
+      "status": 400,
+      "expect": [{ "path": "error", "equals": "Add a property and county." }]
+    },
+    {
+      "kind": "http",
+      "name": "an invalid amount is refused",
+      "method": "POST",
+      "path": "/api/titles/{{id}}",
+      "body": { "property": "900 Cedar Ave", "county": "Williamson", "loanAmount": -1 },
+      "status": 400,
+      "expect": [{ "path": "error", "equals": "Loan amount must be a number of 0 or more." }]
+    },
+    {
+      "kind": "http",
+      "name": "an invalid closing date is refused",
+      "method": "POST",
+      "path": "/api/titles/{{id}}",
+      "body": { "property": "900 Cedar Ave", "county": "Williamson", "closingDate": "2026-02-30" },
+      "status": 400,
+      "expect": [{ "path": "error", "equals": "Closing date must be a date like 2026-12-31." }]
+    },
+    {
+      "kind": "command",
+      "name": "every refused edit leaves the saved order and its history unchanged",
+      "run": "node -e 'fetch(new URL(\"/api/titles/{{id}}\", process.env.TARGET_URL)).then(async (r) => { const { title } = await r.json(); const expected = [\"search\", \"edit\"]; if (title.property !== \"900 Cedar Ave\" || title.county !== \"Williamson\" || title.transactionType !== \"refinance\" || title.buyer !== \"Avery Jordan\" || title.seller !== \"Riley Smith\" || title.lender !== \"Second Credit Union\" || title.loanAmount !== 375000.5 || title.salesPrice !== 610000 || title.closingDate !== \"2027-02-28\" || title.activity.length !== 2 || !title.activity.every((entry, index) => entry.status === expected[index])) process.exit(1); })'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "an unknown id answers 404 without changing any order",
+      "run": "node -e '(async () => { const listUrl = new URL(\"/api/titles\", process.env.TARGET_URL); const before = await fetch(listUrl).then((r) => r.json()); const response = await fetch(new URL(\"/api/titles/T-999999\", process.env.TARGET_URL), { method: \"POST\", headers: { \"content-type\": \"application/json\" }, body: JSON.stringify({ property: \"Unknown order\", county: \"Travis\" }) }); const body = await response.json(); const after = await fetch(listUrl).then((r) => r.json()); if (response.status !== 404 || body.error !== \"No title order with that id.\" || JSON.stringify(after) !== JSON.stringify(before)) process.exit(1); })().catch(() => process.exit(1))'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "the detail edit form is pre-filled with the current values",
+      "run": "node -e 'fetch(new URL(\"/titles/{{id}}\", process.env.TARGET_URL)).then(async (r) => { const html = await r.text(); const form = /<form id=\"edit-form\">([\\s\\S]*?)<\\/form>/.exec(html)?.[1]; const fields = [\"name=\\\"property\\\" value=\\\"900 Cedar Ave\\\"\", \"name=\\\"county\\\" value=\\\"Williamson\\\"\", \"<option value=\\\"refinance\\\" selected>\", \"name=\\\"buyer\\\" value=\\\"Avery Jordan\\\"\", \"name=\\\"seller\\\" value=\\\"Riley Smith\\\"\", \"name=\\\"lender\\\" value=\\\"Second Credit Union\\\"\", \"name=\\\"loanAmount\\\" value=\\\"375000.5\\\"\", \"name=\\\"salesPrice\\\" value=\\\"610000\\\"\", \"name=\\\"closingDate\\\" value=\\\"2027-02-28\\\"\"]; if (!r.ok || !form || !fields.every((field) => form.includes(field)) || !form.includes(\"Save details\")) process.exit(1); })'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "saving the edit form appends one timed entry and preserves prior activity",
+      "run": "node -e '(async () => { const apiUrl = new URL(\"/api/titles/{{id}}\", process.env.TARGET_URL); const before = await fetch(apiUrl).then((r) => r.json()).then((body) => body.title); const page = await fetch(new URL(\"/titles/{{id}}\", process.env.TARGET_URL)).then((r) => r.text()); if (!page.includes(\"<form id=\\\"edit-form\\\">\")) process.exit(1); const details = { property: \"901 Cedar Ave\", county: \"Hays\", transactionType: \"purchase\", buyer: \"Morgan Lee\", seller: \"Casey Brown\", lender: \"Third Bank\", loanAmount: \"390000\", salesPrice: \"625000\", closingDate: \"2027-03-15\" }; const response = await fetch(apiUrl, { method: \"POST\", headers: { \"content-type\": \"application/json\" }, body: JSON.stringify(details) }); const after = await fetch(apiUrl).then((r) => r.json()).then((body) => body.title); const last = after.activity.at(-1); if (!response.ok || after.id !== before.id || after.fileNumber !== before.fileNumber || after.status !== before.status || after.activity.length !== before.activity.length + 1 || JSON.stringify(after.activity.slice(0, before.activity.length)) !== JSON.stringify(before.activity) || last.status !== \"edit\" || last.note !== \"Order details edited.\" || Number.isNaN(Date.parse(last.at))) process.exit(1); })().catch(() => process.exit(1))'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "http",
+      "name": "the form save reads back every updated detail",
+      "method": "GET",
+      "path": "/api/titles/{{id}}",
+      "status": 200,
+      "expect": [
+        { "path": "title.id", "equals": "{{id}}" },
+        { "path": "title.fileNumber", "equals": "{{fileNumber}}" },
+        { "path": "title.status", "equals": "search" },
+        { "path": "title.property", "equals": "901 Cedar Ave" },
+        { "path": "title.county", "equals": "Hays" },
+        { "path": "title.transactionType", "equals": "purchase" },
+        { "path": "title.buyer", "equals": "Morgan Lee" },
+        { "path": "title.seller", "equals": "Casey Brown" },
+        { "path": "title.lender", "equals": "Third Bank" },
+        { "path": "title.loanNumber", "equals": "LN-100" },
+        { "path": "title.loanAmount", "equals": 390000 },
+        { "path": "title.salesPrice", "equals": 625000 },
+        { "path": "title.closingDate", "equals": "2027-03-15" }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "the detail page shows the saved values and latest timed edit activity",
+      "run": "node -e 'fetch(new URL(\"/titles/{{id}}\", process.env.TARGET_URL)).then(async (r) => { const html = await r.text(); const form = /<form id=\"edit-form\">([\\s\\S]*?)<\\/form>/.exec(html)?.[1] ?? \"\"; const activity = /<ul class=\"activity\" id=\"activity-list\">([\\s\\S]*?)<\\/ul>/.exec(html)?.[1] ?? \"\"; const latest = activity.split(\"</li>\")[0]; if (!r.ok || !form.includes(\"name=\\\"property\\\" value=\\\"901 Cedar Ave\\\"\") || !form.includes(\"name=\\\"county\\\" value=\\\"Hays\\\"\") || !latest.includes(\"<strong>Edit</strong>\") || !latest.includes(\"Order details edited.\") || !latest.includes(\"<time datetime=\")) process.exit(1); })'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "the worklist shows the updated property and county on the same order",
+      "run": "node -e 'fetch(new URL(\"/\", process.env.TARGET_URL)).then(async (r) => { const html = await r.text(); const row = html.split(\"</li>\").find((part) => part.includes(\"{{fileNumber}}\")); if (!r.ok || !row || !row.includes(\"901 Cedar Ave\") || !row.includes(\"Hays County\")) process.exit(1); })'",
+      "timeoutSeconds": 30
+    }
+  ]
+}
