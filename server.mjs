@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 
-const port = Number(process.env.PORT ?? 3000);
+const port = Number(process.env.MAINWORKS_E2E_SERVE_PORT || process.env.PORT || 43911);
 const titles = [];
 let nextId = 1;
 
