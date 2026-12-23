@@ -35,8 +35,8 @@
     },
     {
       "kind": "command",
-      "name": "six sources collapse to five with a count that expands",
-      "run": "node --input-type=module -e \"const root = new URL(process.env.TARGET_URL); const unique = 'Cap' + Date.now() + '-' + Math.random().toString(16).slice(2); const order = await (await fetch(new URL('/api/titles', root), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ property: '3 Proof Court', county: unique }) })).json(); for (let index = 1; index <= 6; index += 1) { const response = await fetch(new URL('/api/county-sources', root), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ county: unique, name: 'Source ' + index, url: 'https://source' + index + '.example.com/' + unique }) }); if (!response.ok) process.exit(1); } const detail = await (await fetch(new URL('/titles/' + order.title.id, root))).text(); const section = /<section>\\s*<h2>County sources<\\/h2>[\\s\\S]*?<\\/section>/.exec(detail); const list = /<ul class=\\\"sources\\\" id=\\\"county-source-list\\\">([\\s\\S]*?)<\\/ul>/.exec(section?.[0] ?? ''); const hidden = /<template id=\\\"more-county-sources\\\">([\\s\\S]*?)<\\/template>/.exec(section?.[0] ?? ''); const rows = (part) => (part?.match(/<li class=\\\"source\\\">/g) || []).length; if (!list || !hidden || rows(list[1]) !== 5 || rows(hidden[1]) !== 1 || !section[0].includes('Show 1 more') || !section[0].includes('id=\\\"toggle-county-sources\\\"')) process.exit(1);\"",
+      "name": "six sources collapse to five in the directory and order detail with a count that expands",
+      "run": "node e2e/run-county-source-directory-cap.mjs",
       "timeoutSeconds": 30
     }
   ]

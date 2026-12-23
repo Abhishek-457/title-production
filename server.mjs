@@ -203,7 +203,9 @@ const countySourceRow = (source) => `<li class="directory-source">
 
 const countyPage = (county = '') => {
   const sources = countySources.list(county);
-  const rows = sources.map(countySourceRow).join('\n');
+  const rows = sources.slice(0, 5).map(countySourceRow).join('\n');
+  const moreRows = sources.slice(5).map(countySourceRow).join('\n');
+  const more = sources.length - 5;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -255,7 +257,8 @@ const countyPage = (county = '') => {
   </section>
   <section>
     <h2>${county ? `${escape(county)} County sources` : 'All sources'}</h2>
-    ${rows || '<p class="empty">No sources saved for this county yet.</p>'}
+    ${rows ? `<ul class="sources" id="directory-source-list">${rows}</ul>${more > 0 ? `<template id="more-directory-sources">${moreRows}</template>
+    <button type="button" class="text-button" id="toggle-directory-sources" aria-expanded="false">Show ${more} more</button>` : ''}` : '<p class="empty">No sources saved for this county yet.</p>'}
   </section>
 </main>
 <script>
@@ -269,6 +272,22 @@ const countyPage = (county = '') => {
     const body = await response.json().catch(() => ({}));
     error.textContent = body.error ?? 'Check the source, then save again.';
   });
+  const directoryList = document.getElementById('directory-source-list');
+  const moreDirectorySources = document.getElementById('more-directory-sources');
+  const toggleDirectorySources = document.getElementById('toggle-directory-sources');
+  if (toggleDirectorySources) {
+    toggleDirectorySources.addEventListener('click', () => {
+      if (toggleDirectorySources.getAttribute('aria-expanded') === 'true') {
+        while (directoryList.children.length > 5) directoryList.lastElementChild.remove();
+        toggleDirectorySources.textContent = 'Show ' + moreDirectorySources.content.children.length + ' more';
+        toggleDirectorySources.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      directoryList.append(moreDirectorySources.content.cloneNode(true));
+      toggleDirectorySources.textContent = 'Show fewer';
+      toggleDirectorySources.setAttribute('aria-expanded', 'true');
+    });
+  }
 </script>
 </body>
 </html>`;
