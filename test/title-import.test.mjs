@@ -42,7 +42,7 @@ test('unit:title-csv-import rejects a wrong header and an empty CSV without writ
 
 test('unit:title-csv-import validates every row before creating earlier valid rows', async (t) => {
   const { file, store } = await temporaryStore(t);
-  const csv = `${CSV_HEADER}\n120 Main St,Travis,purchase,,,,,,,\n789 Pine Rd,Williamson,purchase,,,,-1,480000,2027-01-15\n`;
+  const csv = `${CSV_HEADER}\n120 Main St,Travis,purchase,,,,,,\n789 Pine Rd,Williamson,purchase,Noah Patel,Elena Rossi,Second Credit Union,420000,-1,2027-01-15\n`;
 
   assert.deepEqual(importTitleOrders(store, csv), {
     error: 'Row 3: Sales price must be a number of 0 or more.',
