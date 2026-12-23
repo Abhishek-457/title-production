@@ -40,19 +40,23 @@ if (!collapsed(detail, 'county-source-list', 'more-county-sources', 'toggle-coun
   || !collapsed(directory, 'directory-source-list', 'more-directory-sources', 'toggle-directory-sources')) {
   process.exit(1);
 }
+if (!detail.includes(`href="/counties?county=${encodeURIComponent(unique)}&amp;order=${order.title.id}"`)) process.exit(1);
 
 await post('/api/county-sources', {
   county: unique,
   name: 'Just Saved',
   url: `https://just-saved.example.com/${unique}`,
 });
-const savedPage = await (await fetch(new URL(`/counties?county=${encodeURIComponent(unique)}&saved=${encodeURIComponent('Just Saved')}`, root))).text();
+const savedPage = await (await fetch(new URL(`/counties?county=${encodeURIComponent(unique)}&saved=${encodeURIComponent('Just Saved')}&order=${order.title.id}`, root))).text();
 const savedList = /<ul class="sources" id="directory-source-list">([\s\S]*?)<\/ul>/.exec(savedPage);
 const savedHidden = /<template id="more-directory-sources">([\s\S]*?)<\/template>/.exec(savedPage);
 if (!savedPage.includes(`Saved Just Saved for ${unique} County.`)
   || !savedList?.[1].includes('Just Saved')
   || savedHidden?.[1].includes('Just Saved')
   || !savedPage.includes('form class="filter"')
-  || !savedPage.includes("location.href = '/counties?county=' + encodeURIComponent(body.source.county) + '&saved=' + encodeURIComponent(body.source.name);")) {
+  || !savedPage.includes(`<a href="/titles/${order.title.id}">← Back to order</a>`)
+  || !savedPage.includes(`<input type="hidden" name="order" value="${order.title.id}">`)
+  || !savedPage.includes("if (orderId) next.set('order', orderId);")
+  || !savedPage.includes("location.href = '/counties?' + next.toString();")) {
   process.exit(1);
 }

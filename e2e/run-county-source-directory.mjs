@@ -35,6 +35,7 @@ await post('/api/county-sources', {
 });
 
 const directory = await (await fetch(new URL(`/counties?county=${encodeURIComponent(county.toLowerCase())}`, root))).text();
+const orderDirectory = await (await fetch(new URL(`/counties?county=${encodeURIComponent(county)}&order=${encodeURIComponent(order.title.id)}`, root))).text();
 const detail = await (await fetch(new URL(`/titles/${order.title.id}`, root))).text();
 const link = `<a href="https://updated.example.com/${unique}" target="_blank" rel="noopener noreferrer">County Clerk</a>`;
 const checks = [
@@ -45,6 +46,8 @@ const checks = [
   directory.split(link).length === 2,
   detail.includes(link),
   detail.includes('Deeds since 1840'),
-  detail.includes(`href="/counties?county=${encodeURIComponent(county)}"`),
+  detail.includes(`href="/counties?county=${encodeURIComponent(county)}&amp;order=${order.title.id}"`),
+  orderDirectory.includes(`<a href="/titles/${order.title.id}">← Back to order</a>`),
+  orderDirectory.includes(`<input type="hidden" name="order" value="${order.title.id}">`),
 ];
 if (!checks.every(Boolean)) process.exit(1);

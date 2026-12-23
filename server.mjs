@@ -58,7 +58,7 @@ const detailPage = (title, sources) => {
     ${source.retrievalGuidance ? `<p class="guidance">${escape(source.retrievalGuidance)}</p>` : ''}
   </li>`).join('\n');
   const moreSources = sources.length - 5;
-  const countyDirectoryHref = `/counties?county=${encodeURIComponent(title.county)}`;
+  const countyDirectoryHref = `/counties?county=${encodeURIComponent(title.county)}&order=${encodeURIComponent(title.id)}`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -204,7 +204,9 @@ const countySourceRow = (source) => `<li class="directory-source">
   </div>
 </li>`;
 
-const countyPage = (county = '', savedName = '') => {
+const countyPage = (county = '', savedName = '', orderId = '') => {
+  const order = orderId ? store.get(orderId) : null;
+  const clearHref = order ? `/counties?order=${encodeURIComponent(order.id)}` : '/counties';
   const matching = countySources.list(county);
   const saved = savedName
     ? matching.find((source) => source.name.toLowerCase() === savedName.trim().toLowerCase())
@@ -225,7 +227,7 @@ const countyPage = (county = '', savedName = '') => {
   body { margin: 0; background: #f6f7f9; color: #16181d; }
   main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
   a { color: #1f5eff; }
-  .back { display: inline-block; margin-bottom: 20px; }
+  .back-links { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 20px; }
   h1 { font-size: 1.6rem; margin: 0 0 8px; }
   section { background: #fff; border: 1px solid #dde1e7; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
   h2 { font-size: 1rem; margin: 0 0 12px; }
@@ -253,7 +255,7 @@ const countyPage = (county = '', savedName = '') => {
 </head>
 <body>
 <main>
-  <a class="back" href="/">← All title orders</a>
+  <div class="back-links">${order ? `<a href="/titles/${escape(order.id)}">← Back to order</a>` : ''}<a href="/">All title orders</a></div>
   <h1>County records sources</h1>
   <section>
     <h2>Add or update a source</h2>
@@ -270,9 +272,10 @@ const countyPage = (county = '', savedName = '') => {
   <section>
     <h2>${county ? `${escape(county)} County sources` : 'All sources'}</h2>
     <form class="filter" method="get" action="/counties">
+      ${order ? `<input type="hidden" name="order" value="${escape(order.id)}">` : ''}
       <label>County filter<input name="county" value="${escape(county)}" placeholder="Travis"></label>
       <button type="submit">Filter</button>
-      ${county ? '<a class="clear-filter" href="/counties">Clear</a>' : ''}
+      ${county ? `<a class="clear-filter" href="${escape(clearHref)}">Clear</a>` : ''}
     </form>
     ${saved ? `<p class="confirmation" id="source-saved" role="status">Saved ${escape(saved.name)} for ${escape(saved.county)} County.</p>` : ''}
     ${rows ? `<ul class="sources" id="directory-source-list">${rows}</ul>${more > 0 ? `<template id="more-directory-sources">${moreRows}</template>
@@ -280,6 +283,7 @@ const countyPage = (county = '', savedName = '') => {
   </section>
 </main>
 <script>
+  const orderId = new URLSearchParams(location.search).get('order');
   const form = document.getElementById('source-form');
   const error = document.getElementById('error');
   form.addEventListener('submit', async (event) => {
@@ -288,7 +292,9 @@ const countyPage = (county = '', savedName = '') => {
     const response = await fetch('/api/county-sources', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
     const body = await response.json().catch(() => ({}));
     if (response.ok && body.source) {
-      location.href = '/counties?county=' + encodeURIComponent(body.source.county) + '&saved=' + encodeURIComponent(body.source.name);
+      const next = new URLSearchParams({ county: body.source.county, saved: body.source.name });
+      if (orderId) next.set('order', orderId);
+      location.href = '/counties?' + next.toString();
       return;
     }
     error.textContent = body.error ?? 'Check the source, then save again.';
@@ -543,7 +549,7 @@ const server = createServer(async (request, response) => {
   if (request.method === 'GET' && path === '/counties') {
     const params = new URL(request.url ?? '/', 'http://127.0.0.1').searchParams;
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    response.end(countyPage(params.get('county') ?? '', params.get('saved') ?? ''));
+    response.end(countyPage(params.get('county') ?? '', params.get('saved') ?? '', params.get('order') ?? ''));
     return;
   }
   if (request.method === 'GET' && path === '/healthz') return sendJson(response, 200, { ok: true, commit: process.env.MAINWORKS_SERVED_COMMIT });

@@ -20,7 +20,7 @@
     {
       "kind": "command",
       "name": "the order detail page shows the saved order",
-      "run": "node --input-type=module -e \"const html = await (await fetch(new URL('/titles/{{id}}', process.env.TARGET_URL))).text(); if (!html.includes('12 Detail Ave') || !html.includes('Travis County') || !html.includes('<h2>County sources</h2>') || !html.includes('href=\\\"/counties?county=Travis\\\"')) process.exit(1);\"",
+      "run": "node --input-type=module -e \"const html = await (await fetch(new URL('/titles/{{id}}', process.env.TARGET_URL))).text(); if (!html.includes('12 Detail Ave') || !html.includes('Travis County') || !html.includes('<h2>County sources</h2>') || !html.includes('href=\\\"/counties?county=Travis&amp;order={{id}}\\\"')) process.exit(1);\"",
       "timeoutSeconds": 30
     }
   ]
