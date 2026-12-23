@@ -6,6 +6,7 @@ export const defaultTitlesFile = fileURLToPath(new URL('../data/titles.json', im
 
 const textOrNull = (value) => (typeof value === 'string' ? value.trim() || null : null);
 export const titleStatuses = ['open', 'search', 'exam', 'curative', 'clear', 'complete'];
+const editableTitleFields = ['property', 'county', 'transactionType', 'buyer', 'seller', 'lender', 'loanAmount', 'salesPrice', 'closingDate'];
 
 const normalize = (value) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
 
@@ -122,6 +123,18 @@ export const openTitleStore = (filePath = defaultTitlesFile) => {
     return { title };
   };
 
+  const update = (id, input) => {
+    const title = titles.find((entry) => entry?.id === id);
+    if (!title) return null;
+    const validated = validateTitleInput(input);
+    if (validated.error) return { error: validated.error };
+    editableTitleFields.forEach((field) => { title[field] = validated[field]; });
+    title.activity ??= [];
+    title.activity.push({ status: 'edit', at: new Date().toISOString(), note: 'Order details edited.' });
+    persist();
+    return { title };
+  };
+
   return {
     list: () => titles.slice(),
     get: (id) => titles.find((title) => title?.id === id) ?? null,
@@ -163,6 +176,7 @@ export const openTitleStore = (filePath = defaultTitlesFile) => {
       persist();
       return { title };
     },
+    update,
     changeStatus,
     complete: (id) => changeStatus(id, 'complete')?.title ?? null,
   };

@@ -37,7 +37,7 @@ const orderRow = (title) => `<li class="order">
     : `<div class="order-side"><span class="status ${title.status === 'complete' ? 'done' : 'open'}">${escape(transactionLabel(title.status))}</span></div>`}
 </li>`;
 
-const detailRow = (label, value) => `<div><dt>${escape(label)}</dt><dd>${escape(value ?? '—')}</dd></div>`;
+const editInput = (label, name, value, type = 'text', required = false) => `<label>${escape(label)}<input type="${type}" name="${name}" value="${escape(value ?? '')}"${type === 'number' ? ' min="0" step="any"' : ''}${required ? ' required' : ''}></label>`;
 const activityRow = (entry) => `<li class="activity-entry"><div class="activity-meta"><strong>${escape(transactionLabel(entry.status))}</strong><time datetime="${escape(entry.at)}">${escape(entry.at)}</time></div>${entry.note ? `<p class="note">${escape(entry.note)}</p>` : ''}</li>`;
 
 const detailPage = (title) => {
@@ -69,10 +69,6 @@ const detailPage = (title) => {
   input, select { font: inherit; padding: 8px 10px; border: 1px solid #c6ccd6; border-radius: 6px; width: 100%; min-width: 0; background: #fff; color: inherit; }
   button { font: inherit; padding: 8px 12px; border: 0; border-radius: 6px; background: #1f5eff; color: #fff; cursor: pointer; justify-self: start; }
   button.text-button { background: none; color: #1f5eff; padding: 8px 0; }
-  dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin: 0; }
-  dl div { min-width: 0; }
-  dt { color: #4a5160; font-size: .85rem; margin-bottom: 4px; }
-  dd { margin: 0; overflow-wrap: anywhere; }
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
   li { border-top: 1px solid #e6e9ef; padding-top: 12px; }
   li:first-child { border-top: 0; padding-top: 0; }
@@ -101,17 +97,20 @@ const detailPage = (title) => {
     </form>
   </section>
   <section>
-    <h2>Details</h2>
-    <dl>
-      ${detailRow('County', `${title.county} County`)}
-      ${detailRow('Transaction type', transactionLabel(title.transactionType) || null)}
-      ${detailRow('Buyer', title.buyer)}
-      ${detailRow('Seller', title.seller)}
-      ${detailRow('Lender', title.lender)}
-      ${detailRow('Loan amount', title.loanAmount)}
-      ${detailRow('Sales price', title.salesPrice)}
-      ${detailRow('Closing date', title.closingDate)}
-    </dl>
+    <h2>Edit details</h2>
+    <form id="edit-form">
+      ${editInput('Property', 'property', title.property, 'text', true)}
+      ${editInput('County', 'county', title.county, 'text', true)}
+      <label>Transaction type<select name="transactionType"><option value="">Not specified</option>${['purchase', 'refinance'].map((type) => `<option value="${type}"${type === title.transactionType ? ' selected' : ''}>${transactionLabel(type)}</option>`).join('')}</select></label>
+      ${editInput('Buyer', 'buyer', title.buyer)}
+      ${editInput('Seller', 'seller', title.seller)}
+      ${editInput('Lender', 'lender', title.lender)}
+      ${editInput('Loan amount', 'loanAmount', title.loanAmount, 'number')}
+      ${editInput('Sales price', 'salesPrice', title.salesPrice, 'number')}
+      ${editInput('Closing date', 'closingDate', title.closingDate, 'date')}
+      <button type="submit">Save details</button>
+      <p class="error" id="edit-error" role="status"></p>
+    </form>
   </section>
   <section>
     <h2>Activity</h2>
@@ -120,16 +119,27 @@ const detailPage = (title) => {
   </section>
 </main>
 <script>
-  const form = document.getElementById('status-form');
-  const error = document.getElementById('error');
-  form.addEventListener('submit', async (event) => {
+  const statusForm = document.getElementById('status-form');
+  const statusError = document.getElementById('error');
+  statusForm.addEventListener('submit', async (event) => {
     event.preventDefault();
-    error.textContent = '';
-    const data = Object.fromEntries(new FormData(form));
+    statusError.textContent = '';
+    const data = Object.fromEntries(new FormData(statusForm));
     const response = await fetch('/api/titles/${escape(title.id)}/status', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
     if (response.ok) { location.reload(); return; }
     const body = await response.json().catch(() => ({}));
-    error.textContent = body.error ?? 'Choose a listed status and save again.';
+    statusError.textContent = body.error ?? 'Choose a listed status and save again.';
+  });
+  const editForm = document.getElementById('edit-form');
+  const editError = document.getElementById('edit-error');
+  editForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    editError.textContent = '';
+    const data = Object.fromEntries(new FormData(editForm));
+    const response = await fetch('/api/titles/${escape(title.id)}', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
+    if (response.ok) { location.reload(); return; }
+    const body = await response.json().catch(() => ({}));
+    editError.textContent = body.error ?? 'Check the details and save again.';
   });
   const activityList = document.getElementById('activity-list');
   const moreActivity = document.getElementById('more-activity');
@@ -413,6 +423,13 @@ const server = createServer(async (request, response) => {
   if (request.method === 'GET' && single) {
     const title = store.get(single[1]);
     return title ? sendJson(response, 200, { title }) : sendJson(response, 404, { error: 'No title order with that id.' });
+  }
+  if (request.method === 'POST' && single) {
+    const body = await readJson(request);
+    const updated = store.update(single[1], body);
+    if (!updated) return sendJson(response, 404, { error: 'No title order with that id.' });
+    if (updated.error) return sendJson(response, 400, { error: updated.error });
+    return sendJson(response, 200, { title: updated.title });
   }
   const status = /^\/api\/titles\/([^/]+)\/status$/.exec(path);
   if (request.method === 'POST' && status) {
