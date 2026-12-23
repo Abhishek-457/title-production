@@ -1,0 +1,101 @@
+{
+  "id": "title-worklist-filters",
+  "title": "The title worklist filters saved orders by stage, county, closing window and text",
+  "description": "Real API writes exercise individual and combined worklist filters, validation, empty results, refreshed statuses and the expanding five-row list.",
+  "tags": [],
+  "target": "any",
+  "required": false,
+  "secrets": [],
+  "steps": [
+    {
+      "kind": "http",
+      "name": "the app answers health",
+      "method": "GET",
+      "path": "/healthz",
+      "status": 200,
+      "expect": [{ "path": "ok", "equals": true }]
+    },
+    {
+      "kind": "http",
+      "name": "the first saved filter order is created",
+      "method": "POST",
+      "path": "/api/titles",
+      "body": { "property": "GY9 Alpha", "county": "GY9Filter", "closingDate": "2026-12-20" },
+      "status": 201,
+      "expect": [{ "path": "title.status", "equals": "open" }],
+      "save": { "alphaId": "title.id", "alphaFile": "title.fileNumber" }
+    },
+    {
+      "kind": "http",
+      "name": "a different county and closing date are created",
+      "method": "POST",
+      "path": "/api/titles",
+      "body": { "property": "GY9 Beta", "county": "GY9Other", "closingDate": "2026-12-25" },
+      "status": 201,
+      "save": { "betaId": "title.id", "betaFile": "title.fileNumber" }
+    },
+    {
+      "kind": "http",
+      "name": "an inclusive closing-window order is created",
+      "method": "POST",
+      "path": "/api/titles",
+      "body": { "property": "GY9 Gamma", "county": "GY9Filter", "closingDate": "2026-12-31" },
+      "status": 201,
+      "save": { "gammaId": "title.id", "gammaFile": "title.fileNumber" }
+    },
+    {
+      "kind": "http",
+      "name": "an order outside the closing window is created",
+      "method": "POST",
+      "path": "/api/titles",
+      "body": { "property": "GY9 Later", "county": "GY9Filter", "closingDate": "2027-01-01" },
+      "status": 201,
+      "save": { "laterId": "title.id", "laterFile": "title.fileNumber" }
+    },
+    {
+      "kind": "http",
+      "name": "a real stage change makes the status filter meaningful",
+      "method": "POST",
+      "path": "/api/titles/{{alphaId}}/status",
+      "body": { "status": "search", "note": "GY9 search started" },
+      "status": 200,
+      "expect": [{ "path": "title.status", "equals": "search" }]
+    },
+    {
+      "kind": "command",
+      "name": "status county closingBefore and q each select only their matching saved orders",
+      "run": "node -e 'const b=process.env.TARGET_URL;(async()=>{const get=async(q)=>{const r=await fetch(new URL(\"/?\"+q,b));const h=await r.text();if(!r.ok)throw Error(\"page\");return h};const f=h=>[...h.matchAll(/class=\"file-number\"[^>]*>([^<]+)</g)].map(m=>m[1]);const e=(h,x)=>{if(JSON.stringify(f(h))!==JSON.stringify(x))throw Error(JSON.stringify(f(h)))};e(await get(\"status=search&q=GY9\"),[\"{{alphaFile}}\"]);e(await get(\"county=gy9filter\"),[\"{{alphaFile}}\",\"{{gammaFile}}\",\"{{laterFile}}\"]);e(await get(\"closingBefore=2026-12-25&q=GY9\"),[\"{{alphaFile}}\",\"{{betaFile}}\"]);e(await get(\"q=gy9\"),[\"{{alphaFile}}\",\"{{betaFile}}\",\"{{gammaFile}}\",\"{{laterFile}}\"]);e(await get(\"q={{alphaFile}}\"),[\"{{alphaFile}}\"]);})().catch(e=>{console.error(e);process.exit(1)})'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "combined filters preserve submitted values and offer clear filters",
+      "run": "node -e 'const b=process.env.TARGET_URL;(async()=>{const r=await fetch(new URL(\"/?status=open&county=GY9Filter&closingBefore=2026-12-31&q=gamma\",b));const h=await r.text();const f=[...h.matchAll(/class=\"file-number\"[^>]*>([^<]+)</g)].map(m=>m[1]);if(!r.ok||JSON.stringify(f)!==JSON.stringify([\"{{gammaFile}}\"])||!h.includes(\"value=\\\"GY9Filter\\\"\")||!h.includes(\"value=\\\"2026-12-31\\\"\")||!h.includes(\"value=\\\"gamma\\\"\")||!h.includes(\"<option value=\\\"open\\\" selected>\")||!h.includes(\"href=\\\"/\\\"\")||!h.includes(\">Clear filters</a>\"))throw Error(\"combined filter assertion failed\");})().catch(e=>{console.error(e);process.exit(1)})'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "empty results and invalid filters are actionable and do not change orders",
+      "run": "node -e 'const b=process.env.TARGET_URL;(async()=>{const get=async(q)=>{const r=await fetch(new URL(\"/?\"+q,b));return{r,h:await r.text()}};const empty=await get(\"q=GY9-missing\");if(!empty.h.includes(\"No title orders match these filters.\")||!empty.h.includes(\">Clear filters</a>\"))throw Error(\"empty state\");const before=await(await fetch(new URL(\"/api/titles\",b))).text();const badStatus=await get(\"status=funding\");const badDate=await get(\"closingBefore=2026-02-30\");for(const [page,text]of[[badStatus,\"Choose a valid status\"],[badDate,\"Closing before must be a date\"]]){if((page.h.match(/id=\"filter-error\"/g)||[]).length!==1||!page.h.includes(text))throw Error(\"validation\")};const after=await(await fetch(new URL(\"/api/titles\",b))).text();if(before!==after)throw Error(\"filter changed orders\");})().catch(e=>{console.error(e);process.exit(1)})'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "a newly created order appears on the next filtered server-rendered request",
+      "run": "node -e 'const b=process.env.TARGET_URL;(async()=>{const get=async()=>{const r=await fetch(new URL(\"/?q=GY9\",b));return r.text()};const f=h=>[...h.matchAll(/class=\"file-number\"[^>]*>([^<]+)</g)].map(m=>m[1]);const before=await get();if(f(before).length!==4)throw Error(\"before refresh\");const r=await fetch(new URL(\"/api/titles\",b),{method:\"POST\",headers:{\"content-type\":\"application/json\"},body:JSON.stringify({property:\"GY9 Delta\",county:\"GY9Filter\",closingDate:\"2026-12-30\"})});const body=await r.json();if(!r.ok)throw Error(\"create\");const after=await get();if(!f(after).includes(body.title.fileNumber)||f(after).length!==5)throw Error(\"after refresh\");})().catch(e=>{console.error(e);process.exit(1)})'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "status edits and their inverse are reflected by subsequent filtered requests",
+      "run": "node -e 'const b=process.env.TARGET_URL;(async()=>{const r=await fetch(new URL(\"/api/titles\",b));const titles=(await r.json()).titles;const delta=titles.find(t=>t.property===\"GY9 Delta\");const change=async status=>{const x=await fetch(new URL(`/api/titles/${delta.id}/status`,b),{method:\"POST\",headers:{\"content-type\":\"application/json\"},body:JSON.stringify({status,note:\"GY9 inverse\"})});if(!x.ok)throw Error(\"status\")};const get=async status=>{const x=await fetch(new URL(`/?status=${status}&q=GY9`,b));const h=await x.text();return[...h.matchAll(/class=\"file-number\"[^>]*>([^<]+)</g)].map(m=>m[1])};await change(\"complete\");if(!((await get(\"complete\")).includes(delta.fileNumber)))throw Error(\"complete filter\");await change(\"open\");if((await get(\"complete\")).includes(delta.fileNumber)||!(await get(\"open\")).includes(delta.fileNumber))throw Error(\"inverse filter\");})().catch(e=>{console.error(e);process.exit(1)})'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "a full filtered workload stays capped at five rows with an expanding count",
+      "run": "node -e 'const b=process.env.TARGET_URL;(async()=>{for(let i=0;i<5;i++){const r=await fetch(new URL(\"/api/titles\",b),{method:\"POST\",headers:{\"content-type\":\"application/json\"},body:JSON.stringify({property:`GY9 Cap ${i}`,county:\"GY9Filter\",closingDate:\"2026-12-30\"})});if(!r.ok)throw Error(\"cap create\")};const all=(await(await fetch(new URL(\"/api/titles\",b))).json()).titles.filter(t=>t.county===\"GY9Filter\");const r=await fetch(new URL(\"/?county=GY9Filter\",b));const h=await r.text();const shown=/<ul class=\"orders\" id=\"orders-list\">([\\s\\S]*?)<\\/ul>/.exec(h);const hidden=/<template id=\"more-orders\">([\\s\\S]*?)<\\/template>/.exec(h);const n=s=>(s.match(/<li class=\"order\">/g)||[]).length;if(!shown||!hidden||n(shown[1])!==5||n(hidden[1])!==all.length-5||!h.includes(`Show ${all.length-5} more`)||!h.includes(\"id=\\\"toggle-orders\\\"\"))throw Error(\"cap\");})().catch(e=>{console.error(e);process.exit(1)})'",
+      "timeoutSeconds": 30
+    }
+  ]
+}

@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { openTitleStore } from '../src/titles.mjs';
+import { filterTitles, openTitleStore, validateTitleFilters } from '../src/titles.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -15,6 +15,46 @@ const temporaryFile = async (t, name = 'titles.json') => {
   t.after(() => rm(directory, { recursive: true, force: true }));
   return join(directory, name);
 };
+
+test('unit:title-worklist-filters validates stages and closing-before dates', () => {
+  assert.deepEqual(validateTitleFilters({
+    status: 'open',
+    county: '  Travis  ',
+    closingBefore: '2026-12-31',
+    q: '  Main Street  ',
+  }), {
+    filters: { status: 'open', county: 'Travis', closingBefore: '2026-12-31', q: 'Main Street' },
+  });
+  assert.deepEqual(validateTitleFilters({}), {
+    filters: { status: '', county: '', closingBefore: '', q: '' },
+  });
+  for (const status of ['funding', 'open,search']) {
+    assert.match(validateTitleFilters({ status }).error, /Choose a valid status/);
+  }
+  for (const closingBefore of ['2026-02-30', '12/31/2026', '2026-13-01']) {
+    assert.match(validateTitleFilters({ closingBefore }).error, /Closing before must be a date/);
+  }
+});
+
+test('unit:title-worklist-filters matches each filter and their intersection', () => {
+  const titles = [
+    { id: 'T-1', fileNumber: 'TP-0001', property: '120 Main St', county: 'Travis', closingDate: '2026-12-31', status: 'open' },
+    { id: 'T-2', fileNumber: 'TP-0002', property: '456 Oak Ave', county: 'Williamson', closingDate: '2026-12-25', status: 'search' },
+    { id: 'T-3', fileNumber: 'TP-0003', property: '789 Pine Rd', county: 'Travis', closingDate: '2027-01-15', status: 'open' },
+    { id: 'T-4', fileNumber: 'TP-0004', property: 'No closing date', county: 'Travis', closingDate: null, status: 'complete' },
+  ];
+  const original = structuredClone(titles);
+  const ids = (filters) => filterTitles(titles, validateTitleFilters(filters).filters).map((title) => title.id);
+
+  assert.deepEqual(ids({ status: 'open' }), ['T-1', 'T-3']);
+  assert.deepEqual(ids({ county: 'tRaViS' }), ['T-1', 'T-3', 'T-4']);
+  assert.deepEqual(ids({ closingBefore: '2026-12-31' }), ['T-1', 'T-2']);
+  assert.deepEqual(ids({ q: 'main st' }), ['T-1']);
+  assert.deepEqual(ids({ q: 'tp-0002' }), ['T-2']);
+  assert.deepEqual(ids({ status: 'open', county: 'TRAVIS', closingBefore: '2026-12-31', q: 'main' }), ['T-1']);
+  assert.deepEqual(ids({ q: 'does not exist' }), []);
+  assert.deepEqual(titles, original);
+});
 
 test('unit:title-order-store saves every intake field with a generated file number and open status', async (t) => {
   const file = await temporaryFile(t);

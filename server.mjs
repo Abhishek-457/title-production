@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { openTitleStore, titleStatuses } from './src/titles.mjs';
+import { filterTitles, openTitleStore, titleStatuses, validateTitleFilters } from './src/titles.mjs';
 
 const port = Number(process.env.MAINWORKS_E2E_SERVE_PORT || process.env.PORT || 43911);
 const store = openTitleStore();
@@ -151,10 +151,18 @@ const detailPage = (title) => {
 </html>`;
 };
 
-const homePage = () => {
-  const titles = store.list();
-  const open = titles.filter((title) => title.status === 'open').length;
-  const complete = titles.filter((title) => title.status === 'complete').length;
+const homePage = (query = {}) => {
+  const allTitles = store.list();
+  const validated = validateTitleFilters(query);
+  const titles = validated.error ? allTitles : filterTitles(allTitles, validated.filters);
+  const submitted = (key) => (typeof query[key] === 'string' ? query[key] : '');
+  const hasFilters = ['status', 'county', 'closingBefore', 'q'].some((key) => submitted(key).trim());
+  const selectedStatus = validated.filters?.status ?? submitted('status').trim();
+  const statusOptions = titleStatuses.map((status) => `<option value="${status}"${status === selectedStatus ? ' selected' : ''}>${transactionLabel(status)}</option>`).join('');
+  const invalidStatus = selectedStatus && !titleStatuses.includes(selectedStatus)
+    ? `<option value="${escape(submitted('status'))}" selected>${escape(submitted('status'))}</option>` : '';
+  const open = allTitles.filter((title) => title.status === 'open').length;
+  const complete = allTitles.filter((title) => title.status === 'complete').length;
   const rows = titles.slice(0, 5).map(orderRow).join('\n');
   const moreRows = titles.slice(5).map(orderRow).join('\n');
   const more = titles.length - 5;
@@ -177,6 +185,9 @@ const homePage = () => {
   section { background: #fff; border: 1px solid #dde1e7; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
   h2 { font-size: 1rem; margin: 0 0 12px; }
   form.add { display: grid; gap: 10px; grid-template-columns: 1fr; }
+  form.filters { display: grid; gap: 10px; }
+  .filter-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .filter-actions a { color: #1f5eff; }
   label { display: grid; gap: 4px; font-size: .85rem; color: #4a5160; min-width: 0; }
   input, select { font: inherit; padding: 8px 10px; border: 1px solid #c6ccd6; border-radius: 6px; width: 100%; min-width: 0; background: #fff; color: inherit; }
   button { font: inherit; padding: 8px 12px; border: 0; border-radius: 6px; background: #1f5eff; color: #fff; cursor: pointer; }
@@ -198,6 +209,8 @@ const homePage = () => {
     form.add { grid-template-columns: 1fr 1fr; align-items: end; }
     form.add .wide { grid-column: 1 / -1; }
     form.add button { width: auto; justify-self: start; }
+    form.filters { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+    .filter-actions { grid-column: 1 / -1; }
   }
 </style>
 </head>
@@ -231,9 +244,20 @@ const homePage = () => {
     <p class="error" id="error" role="status"></p>
   </section>
   <section>
+    <h2>Filter title orders</h2>
+    <form class="filters" method="get" action="/">
+      <label>Status<select name="status"><option value="">All statuses</option>${statusOptions}${invalidStatus}</select></label>
+      <label>County<input name="county" value="${escape(submitted('county'))}"></label>
+      <label>Closing before<input name="closingBefore" type="date" value="${escape(submitted('closingBefore'))}"></label>
+      <label>File number or property<input name="q" value="${escape(submitted('q'))}"></label>
+      <div class="filter-actions"><button type="submit">Apply filters</button><a href="/">Clear filters</a></div>
+    </form>
+    ${validated.error ? `<p class="error" id="filter-error" role="alert">${escape(validated.error)}</p>` : ''}
+  </section>
+  <section>
     <h2>Title orders</h2>
     ${rows ? `<ul class="orders" id="orders-list">${rows}</ul>${more > 0 ? `<template id="more-orders">${moreRows}</template>
-    <button type="button" class="text-button" id="toggle-orders" aria-expanded="false">Show ${more} more</button>` : ''}` : '<p class="empty">No title orders yet.</p>'}
+    <button type="button" class="text-button" id="toggle-orders" aria-expanded="false">Show ${more} more</button>` : ''}` : `<p class="empty">${hasFilters ? 'No title orders match these filters.' : 'No title orders yet.'}</p>`}
   </section>
 </main>
 <script>
@@ -277,11 +301,12 @@ const homePage = () => {
 };
 
 const server = createServer(async (request, response) => {
-  const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+  const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+  const path = url.pathname;
 
   if (request.method === 'GET' && path === '/') {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    response.end(homePage());
+    response.end(homePage(Object.fromEntries(url.searchParams)));
     return;
   }
   if (request.method === 'GET' && path === '/healthz') return sendJson(response, 200, { ok: true });
