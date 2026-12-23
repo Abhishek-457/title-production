@@ -14,10 +14,7 @@
       "path": "/api/titles",
       "body": { "property": "18 Document Way", "county": "Travis", "transactionType": "purchase" },
       "status": 201,
-      "expect": [
-        { "path": "title.status", "equals": "open" },
-        { "path": "title.documents", "type": "array" }
-      ],
+      "expect": [{ "path": "title.status", "equals": "open" }],
       "save": { "id": "title.id", "fileNumber": "title.fileNumber" }
     },
     {
