@@ -11,14 +11,25 @@
     "candidateSchedule": "0 */6 * * *",
     "deploy": {
       "adapter": "command",
-      "uat": "MAINWORKS_SERVED_COMMIT=\"$MAINWORKS_CANDIDATE_SHA\" npm start",
-      "production": "MAINWORKS_SERVED_COMMIT=\"$MAINWORKS_CANDIDATE_SHA\" npm start"
+      "uat": "MAINWORKS_SERVED_COMMIT=\"$MAINWORKS_CANDIDATE_SHA\" node scripts/deploy.mjs",
+      "production": "MAINWORKS_SERVED_COMMIT=\"$MAINWORKS_CANDIDATE_SHA\" node scripts/deploy.mjs"
     },
     "previews": "local",
     "candidateMaxChanges": 5,
     "productionVerification": true,
-    "applications": [],
-    "cases": {}
+    "applications": [
+      {
+        "id": "title-workspace",
+        "kind": "node",
+        "directory": ".",
+        "build": null,
+        "start": "MAINWORKS_SERVED_COMMIT=\"$(git rev-parse HEAD)\" npm start",
+        "versionPath": "/healthz"
+      }
+    ],
+    "cases": {
+      "title-published-workspace": "title-workspace"
+    }
   },
   "e2e": {
     "serve": {

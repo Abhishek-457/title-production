@@ -1,23 +1,33 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
 test('unit:title-published-workspace serves the exact candidate and configures Mainworks deployment', async (t) => {
   const servedCommit = 'a'.repeat(40);
-  const server = spawn(process.execPath, ['server.mjs'], {
-    env: { PATH: process.env.PATH, PORT: '43931', MAINWORKS_SERVED_COMMIT: servedCommit },
+  const directory = await mkdtemp(join(tmpdir(), 'title-published-workspace-'));
+  const pidFile = join(directory, 'title-app.pid');
+  t.after(async () => {
+    try { process.kill(-JSON.parse(await readFile(pidFile, 'utf8')).pid, 'SIGTERM'); } catch {}
+    await rm(directory, { recursive: true, force: true });
   });
-  t.after(() => server.kill());
 
-  let health;
-  for (let attempt = 0; !health; attempt += 1) {
-    try {
-      health = await fetch('http://127.0.0.1:43931/healthz').then((response) => response.json());
-    } catch {
-      assert.ok(attempt < 100, 'the title server started and answered /healthz');
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-  }
+  const policy = JSON.parse(await readFile(new URL('../mainworks.json', import.meta.url), 'utf8'));
+  const deployCommand = 'MAINWORKS_SERVED_COMMIT="$MAINWORKS_CANDIDATE_SHA" node scripts/deploy.mjs';
+  const deploy = (overrides = {}) => execFileAsync('/bin/sh', ['-c', deployCommand], {
+    cwd: new URL('..', import.meta.url),
+    env: { ...process.env, PORT: '43931', MAINWORKS_CANDIDATE_SHA: servedCommit, MAINWORKS_DEPLOY_PID_FILE: pidFile, ...overrides },
+  });
+
+  await deploy();
+  const firstPid = JSON.parse(await readFile(pidFile, 'utf8')).pid;
+  const health = await fetch('http://127.0.0.1:43931/healthz').then((response) => response.json());
   assert.deepEqual(health, { ok: true, commit: servedCommit });
 
   const root = await fetch('http://127.0.0.1:43931/');
@@ -26,10 +36,22 @@ test('unit:title-published-workspace serves the exact candidate and configures M
   assert.equal(root.headers.get('content-type'), 'text/html; charset=utf-8');
   assert.match(html, /<h2>Title orders<\/h2>/);
 
-  const policy = JSON.parse(await readFile(new URL('../mainworks.json', import.meta.url), 'utf8'));
-  const deployCommand = 'MAINWORKS_SERVED_COMMIT="$MAINWORKS_CANDIDATE_SHA" npm start';
   assert.equal(policy.app.url, 'http://46.62.145.182:43911/');
   assert.equal(policy.e2e.serve.url, 'http://127.0.0.1:{port}/');
   assert.equal(policy.delivery.deploy.uat, deployCommand);
   assert.equal(policy.delivery.deploy.production, deployCommand);
+  assert.equal(policy.delivery.applications.length, 1);
+  assert.equal(policy.delivery.applications[0].kind, 'node');
+  assert.equal(policy.delivery.applications[0].start, 'MAINWORKS_SERVED_COMMIT="$(git rev-parse HEAD)" npm start');
+  assert.equal(policy.delivery.applications[0].versionPath, '/healthz');
+  assert.equal(policy.delivery.cases['title-published-workspace'], 'title-workspace');
+
+  await assert.rejects(deploy({ MAINWORKS_CANDIDATE_SHA: '' }), 'a deploy without the candidate SHA fails');
+  assert.equal(alive(firstPid), true, 'a failed deploy leaves the current release serving');
+
+  await deploy();
+  const secondPid = JSON.parse(await readFile(pidFile, 'utf8')).pid;
+  assert.notEqual(secondPid, firstPid);
+  assert.equal(alive(firstPid), false, 'the previous deployment stops before its replacement starts');
+  assert.deepEqual(await fetch('http://127.0.0.1:43931/healthz').then((response) => response.json()), { ok: true, commit: servedCommit });
 });
