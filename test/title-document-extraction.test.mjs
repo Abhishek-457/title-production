@@ -8,6 +8,7 @@ import {
   acceptExtraction,
   extractDocument,
   openModelConfig,
+  rejectExtraction,
   resolveModelConfig,
 } from '../src/title-extraction.mjs';
 
@@ -114,6 +115,14 @@ test('unit:title-document-extraction accepts chosen fields and leaves rejected f
   configuredModel(modelConfig);
   await extractDocument({ store, modelConfigStore: modelConfig, env: {}, titleId, documentIndex: 0, fetchImpl: fakeFetch({ fields: modelFields }) });
 
+  const rejected = rejectExtraction({ store, titleId, documentIndex: 0, fields: ['seller'] });
+  assert.equal(rejected.status, 200);
+  assert.equal(store.get(titleId).seller, null);
+  assert.equal(store.get(titleId).documents[0].extraction.fields.find((field) => field.field === 'seller').decision, 'rejected');
+  assert.equal(store.get(titleId).activity.at(-1).action, 'rejection');
+  assert.equal(store.get(titleId).activity.at(-1).documentId, 'D-1');
+  assert.equal(store.get(titleId).activity.at(-1).model, 'test-model');
+
   const accepted = acceptExtraction({ store, titleId, documentIndex: 0, fields: ['property', 'county', 'loanAmount', 'closingDate'] });
 
   assert.equal(accepted.status, 200);
@@ -130,13 +139,14 @@ test('unit:title-document-extraction accepts chosen fields and leaves rejected f
   assert.equal(decisions.property, 'accepted');
   assert.equal(decisions.loanAmount, 'accepted');
   assert.equal(decisions.buyer, 'pending');
-  assert.equal(decisions.seller, 'pending');
+  assert.equal(decisions.seller, 'rejected');
   const acceptance = title.activity.at(-1);
   assert.equal(acceptance.action, 'acceptance');
   assert.equal(acceptance.documentId, 'D-1');
   assert.equal(acceptance.model, 'test-model');
   assert.deepEqual(acceptance.fields, ['property', 'county', 'loanAmount', 'closingDate']);
   assert.match(acceptance.note, /Accepted Property address, County, Loan amount, Closing date from Lender package with test-model\./);
+  assert.equal(title.activity.at(-2).action, 'rejection');
   assert.deepEqual(openTitleStore(titlesFile).get(titleId), title);
 
   const before = structuredClone(title);

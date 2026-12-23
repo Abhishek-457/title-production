@@ -137,6 +137,12 @@ try {
         await seller.getByText('Rejected').waitFor();
         const afterReject = await getTitle(id);
         assert.equal(afterReject.seller, null, 'rejecting a field leaves the order unchanged');
+        assert.equal(afterReject.documents[0].extraction.fields.find((field) => field.field === 'seller').decision, 'rejected');
+        const rejection = afterReject.activity.find((entry) => entry.action === 'rejection');
+        assert.equal(rejection.documentId, 'D-1');
+        assert.equal(rejection.model, 'title-extraction-test');
+        await page.reload({ waitUntil: 'networkidle' });
+        await panel.locator('.extraction-field[data-field="seller"]').getByText('Rejected').waitFor();
 
         const property = panel.locator('.extraction-field[data-field="property"]');
         await property.getByRole('button', { name: 'Accept' }).click();
@@ -166,6 +172,7 @@ try {
   const acceptances = afterReview.activity.filter((entry) => entry.action === 'acceptance');
   assert.equal(acceptances.length, 2);
   assert.ok(acceptances.every((entry) => entry.documentId === 'D-1' && entry.model === 'title-extraction-test'));
+  assert.equal(afterReview.activity.filter((entry) => entry.action === 'rejection').length, 1);
 
   const noText = await post(`/api/titles/${id}/documents`, { name: 'No text yet' });
   assert.equal(noText.response.status, 201);

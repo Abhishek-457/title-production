@@ -1,9 +1,11 @@
 import { createServer } from 'node:http';
 import { CSV_TEMPLATE, importTitleOrders } from './src/title-import.mjs';
+import { acceptExtraction, extractDocument, extractionFieldLabels, openModelConfig, rejectExtraction } from './src/title-extraction.mjs';
 import { openTitleStore, titleStatuses } from './src/titles.mjs';
 
 const port = Number(process.env.PORT || process.env.MAINWORKS_E2E_SERVE_PORT || 43911);
 const store = openTitleStore();
+const modelConfig = openModelConfig();
 
 const sendJson = (response, status, body) => {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
@@ -41,9 +43,61 @@ const orderRow = (title) => {
 </li>`;
 };
 
-const detailRow = (label, value) => `<div><dt>${escape(label)}</dt><dd>${escape(value ?? '—')}</dd></div>`;
-const activityRow = (entry) => `<li class="activity-entry"><div class="activity-meta"><strong>${escape(transactionLabel(entry.status))}</strong><time datetime="${escape(entry.at)}">${escape(entry.at)}</time></div>${entry.note ? `<p class="note">${escape(entry.note)}</p>` : ''}</li>`;
-const documentRow = (document, index) => `<li class="document-entry"><div class="activity-meta"><strong>${escape(document.name)}</strong><span>${document.status === 'received' ? 'Received' : 'Missing'}</span></div>${document.receivedAt ? `<time datetime="${escape(document.receivedAt)}">${escape(document.receivedAt)}</time>` : `<form class="receive-document" data-index="${index}"><button type="submit">Mark received</button></form>`}</li>`;
+const detailRow = (label, value, field) => `<div><dt>${escape(label)}</dt><dd${field ? ` data-detail="${escape(field)}"` : ''}>${escape(value ?? '—')}</dd></div>`;
+const activityTitle = (entry) => {
+  if (entry.action === 'extraction') return 'AI extraction';
+  if (entry.action === 'acceptance') return 'Fields accepted';
+  if (entry.action === 'rejection') return 'Fields rejected';
+  return transactionLabel(entry.status);
+};
+const activityRow = (entry) => `<li class="activity-entry"><div class="activity-meta"><strong>${escape(activityTitle(entry))}</strong><time datetime="${escape(entry.at)}">${escape(entry.at)}</time></div>${entry.note ? `<p class="note">${escape(entry.note)}</p>` : ''}</li>`;
+
+const confidenceLabel = (value) => `${Math.round(Number(value ?? 0) * 100)}%`;
+
+const extractionFieldRow = (field, index) => {
+  const label = extractionFieldLabels[field.field] ?? field.field;
+  const accepted = field.decision === 'accepted';
+  const rejected = field.decision === 'rejected';
+  const page = field.citation?.page ? ` <span class="page">p. ${escape(field.citation.page)}</span>` : '';
+  return `<li class="extraction-field" data-field="${escape(field.field)}">
+      <div class="field-main">
+        <span class="field-label">${escape(label)}</span>
+        <strong class="field-value">${escape(field.value)}</strong>
+        <blockquote class="citation">“${escape(field.citation?.snippet ?? '')}”${page}</blockquote>
+      </div>
+      <div class="field-side">
+        <span class="confidence" title="Confidence">${confidenceLabel(field.confidence)}</span>
+        ${accepted || rejected
+          ? `<span class="badge ${accepted ? 'accepted' : 'rejected'}">${accepted ? 'Accepted' : 'Rejected'}</span>`
+          : `<button type="button" class="accept-field" data-index="${index}" data-field="${escape(field.field)}">Accept</button>
+        <button type="button" class="text-button reject-field" data-index="${index}" data-field="${escape(field.field)}">Reject</button>`}
+      </div>
+    </li>`;
+};
+
+const extractionPanel = (document, index) => {
+  const extraction = document.extraction;
+  if (!extraction) return '';
+  const rows = (extraction.fields ?? []).map((field) => extractionFieldRow(field, index)).join('\n');
+  return `<div class="extraction-panel" data-index="${index}">
+      <div class="extraction-head">
+        <h3>Review extracted fields</h3>
+        <span class="badge model">${escape(extraction.model)}</span>
+      </div>
+      <p class="meta">Check each value against the source, then accept what belongs on the order.</p>
+      ${rows ? `<ul class="extraction-fields">${rows}</ul>` : '<p class="empty">No order fields found in this document.</p>'}
+    </div>`;
+};
+
+const documentRow = (document, index) => {
+  const hasText = typeof document.text === 'string' && document.text.trim().length > 0;
+  return `<li class="document-entry">
+    <div class="activity-meta"><strong>${escape(document.name)}</strong><span>${document.status === 'received' ? 'Received' : 'Missing'}</span></div>
+    ${document.receivedAt ? `<time datetime="${escape(document.receivedAt)}">${escape(document.receivedAt)}</time>` : `<form class="receive-document" data-index="${index}"><button type="submit">Mark received</button></form>`}
+    ${hasText ? `<div class="document-extract"><span class="meta">Document text ready</span><form class="extract-document" data-index="${index}"><button type="submit">Extract with AI</button></form></div>` : ''}
+    ${extractionPanel(document, index)}
+  </li>`;
+};
 
 const detailPage = (title) => {
   const activity = (title.activity ?? []).slice().reverse();
@@ -75,9 +129,12 @@ const detailPage = (title) => {
   .status { font-weight: 600; color: #17733a; }
   form { display: grid; gap: 10px; }
   label { display: grid; gap: 4px; font-size: .85rem; color: #4a5160; }
-  input, select { font: inherit; padding: 8px 10px; border: 1px solid #c6ccd6; border-radius: 6px; width: 100%; min-width: 0; background: #fff; color: inherit; }
-  button { font: inherit; padding: 8px 12px; border: 0; border-radius: 6px; background: #1f5eff; color: #fff; cursor: pointer; justify-self: start; }
+  input, select, textarea { font: inherit; padding: 8px 10px; border: 1px solid #c6ccd6; border-radius: 6px; width: 100%; min-width: 0; background: #fff; color: inherit; min-height: 40px; }
+  textarea { min-height: 88px; resize: vertical; }
+  button { font: inherit; padding: 8px 12px; min-height: 40px; border: 0; border-radius: 6px; background: #1f5eff; color: #fff; cursor: pointer; justify-self: start; }
+  button:disabled { opacity: .65; cursor: default; }
   button.text-button { background: none; color: #1f5eff; padding: 8px 0; }
+  .wide { grid-column: 1 / -1; }
   dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin: 0; }
   dl div { min-width: 0; }
   dt { color: #4a5160; font-size: .85rem; margin-bottom: 4px; }
@@ -88,6 +145,28 @@ const detailPage = (title) => {
   .document-entry { overflow-wrap: anywhere; }
   .document-entry time { display: block; margin-top: 4px; color: #4a5160; font-size: .85rem; }
   .receive-document { margin-top: 8px; }
+  .document-extract { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; }
+  .document-extract form { display: block; }
+  .meta { color: #4a5160; font-size: .85rem; overflow-wrap: anywhere; }
+  .extraction-panel { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border: 1px solid #dde1e7; border-radius: 8px; background: #f9fafc; }
+  .extraction-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .extraction-head h3 { margin: 0; font-size: .95rem; }
+  .badge { display: inline-flex; align-items: center; min-height: 24px; padding: 2px 8px; border-radius: 999px; background: #e8edff; color: #1f3d99; font-size: .8rem; font-weight: 600; overflow-wrap: anywhere; }
+  .badge.accepted { background: #e6f4ea; color: #17733a; }
+  .badge.rejected { background: #fdecea; color: #b42318; }
+  .extraction-fields { gap: 10px; }
+  .extraction-fields li { border-top: 1px solid #e6e9ef; padding-top: 10px; }
+  .extraction-fields li:first-child { border-top: 1px solid #e6e9ef; padding-top: 10px; }
+  .extraction-field { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px; padding: 10px; border: 1px solid #e6e9ef; border-radius: 8px; background: #fff; }
+  .field-main { display: grid; flex: 1 1 220px; gap: 2px; min-width: 0; }
+  .field-label { color: #4a5160; font-size: .8rem; }
+  .field-value { overflow-wrap: anywhere; }
+  .citation { margin: 4px 0 0; padding-left: 8px; border-left: 2px solid #dde1e7; color: #4a5160; font-size: .85rem; overflow-wrap: anywhere; }
+  .citation .page { color: #16181d; white-space: nowrap; }
+  .field-side { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .confidence { color: #4a5160; font-size: .85rem; font-variant-numeric: tabular-nums; }
+  .status-message { min-height: 1.2em; margin: 8px 0 0; color: #17733a; }
+  .status-message.error { color: #b42318; }
   .activity-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
   time { color: #4a5160; font-size: .85rem; overflow-wrap: anywhere; }
   .note { margin: 4px 0 0; overflow-wrap: anywhere; }
@@ -99,7 +178,7 @@ const detailPage = (title) => {
 <body>
 <main>
   <a class="back" href="/">← All title orders</a>
-  <h1>${escape(title.property)}</h1>
+  <h1 id="order-property">${escape(title.property)}</h1>
   <p class="file-number">${escape(title.fileNumber ?? '')}</p>
   <section>
     <div class="current"><h2>Current status</h2><span class="status">${escape(transactionLabel(title.status))}</span></div>
@@ -116,23 +195,28 @@ const detailPage = (title) => {
     <h2>Documents</h2>
     <form id="add-document-form">
       <label>Document name<input name="name" placeholder="Warranty deed" required></label>
+      <label class="wide">Document text<textarea name="text" rows="4" placeholder="Paste the document text to extract fields"></textarea></label>
+      <label class="wide">Upload a text file<input type="file" name="file" id="document-file" accept=".txt,.md,text/plain"></label>
       <button type="submit">Add document</button>
       <p class="error" id="document-error" role="status"></p>
     </form>
+    <p class="status-message" id="extraction-status" role="status" aria-live="polite"></p>
     ${documents.length ? `<ul class="documents" id="documents-list">${documentRows}</ul>${moreDocuments > 0 ? `<template id="more-documents">${moreDocumentRows}</template>
     <button type="button" class="text-button" id="toggle-documents" aria-expanded="false">Show ${moreDocuments} more</button>` : ''}` : '<p class="empty">No documents yet.</p>'}
   </section>
   <section>
     <h2>Details</h2>
     <dl>
-      ${detailRow('County', `${title.county} County`)}
-      ${detailRow('Transaction type', transactionLabel(title.transactionType) || null)}
-      ${detailRow('Buyer', title.buyer)}
-      ${detailRow('Seller', title.seller)}
-      ${detailRow('Lender', title.lender)}
-      ${detailRow('Loan amount', title.loanAmount)}
-      ${detailRow('Sales price', title.salesPrice)}
-      ${detailRow('Closing date', title.closingDate)}
+      ${detailRow('County', `${title.county} County`, 'county')}
+      ${detailRow('Parcel ID', title.parcelId, 'parcelId')}
+      ${detailRow('Legal description', title.legalDescription, 'legalDescription')}
+      ${detailRow('Transaction type', transactionLabel(title.transactionType) || null, 'transactionType')}
+      ${detailRow('Buyer', title.buyer, 'buyer')}
+      ${detailRow('Seller', title.seller, 'seller')}
+      ${detailRow('Lender', title.lender, 'lender')}
+      ${detailRow('Loan amount', title.loanAmount, 'loanAmount')}
+      ${detailRow('Sales price', title.salesPrice, 'salesPrice')}
+      ${detailRow('Closing date', title.closingDate, 'closingDate')}
     </dl>
   </section>
   <section>
@@ -155,21 +239,132 @@ const detailPage = (title) => {
   });
   const documentForm = document.getElementById('add-document-form');
   const documentError = document.getElementById('document-error');
+  const extractionStatus = document.getElementById('extraction-status');
+  const showExtractionStatus = (message, isError = false) => {
+    extractionStatus.textContent = message;
+    extractionStatus.className = isError ? 'status-message error' : 'status-message';
+  };
+  const updateDetails = (title) => {
+    const property = document.getElementById('order-property');
+    if (property) property.textContent = title.property;
+    const values = {
+      county: title.county ? title.county + ' County' : '—',
+      parcelId: title.parcelId ?? '—',
+      legalDescription: title.legalDescription ?? '—',
+      transactionType: title.transactionType ? title.transactionType.charAt(0).toUpperCase() + title.transactionType.slice(1) : '—',
+      buyer: title.buyer ?? '—',
+      seller: title.seller ?? '—',
+      lender: title.lender ?? '—',
+      loanAmount: title.loanAmount ?? '—',
+      salesPrice: title.salesPrice ?? '—',
+      closingDate: title.closingDate ?? '—',
+    };
+    for (const [name, text] of Object.entries(values)) {
+      const element = document.querySelector('[data-detail="' + name + '"]');
+      if (element) element.textContent = text;
+    }
+  };
   documentForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     documentError.textContent = '';
-    const data = Object.fromEntries(new FormData(documentForm));
+    const data = { name: documentForm.elements.name.value, text: documentForm.elements.text.value };
     const response = await fetch('/api/titles/${escape(title.id)}/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
     if (response.ok) { location.reload(); return; }
     const body = await response.json().catch(() => ({}));
     documentError.textContent = body.error ?? 'Add a document name and try again.';
   });
+  const documentFile = document.getElementById('document-file');
+  if (documentFile) {
+    documentFile.addEventListener('change', async () => {
+      const file = documentFile.files?.[0];
+      if (!file) return;
+      if (!/\.(txt|md)$/i.test(file.name) && !file.type.startsWith('text/')) {
+        documentError.textContent = 'Choose a text file.';
+        documentFile.value = '';
+        return;
+      }
+      documentError.textContent = '';
+      documentForm.elements.text.value = await file.text();
+      if (!documentForm.elements.name.value.trim()) documentForm.elements.name.value = file.name.replace(/\.[^.]+$/, '');
+    });
+  }
   document.addEventListener('submit', async (event) => {
     const received = event.target.closest('form.receive-document');
-    if (!received) return;
+    if (received) {
+      event.preventDefault();
+      await fetch('/api/titles/${escape(title.id)}/documents/' + received.dataset.index + '/received', { method: 'POST' });
+      location.reload();
+      return;
+    }
+    const extract = event.target.closest('form.extract-document');
+    if (!extract) return;
     event.preventDefault();
-    await fetch('/api/titles/${escape(title.id)}/documents/' + received.dataset.index + '/received', { method: 'POST' });
-    location.reload();
+    const button = extract.querySelector('button');
+    button.disabled = true;
+    button.textContent = 'Extracting…';
+    showExtractionStatus('Extracting fields…');
+    const response = await fetch('/api/titles/${escape(title.id)}/documents/' + extract.dataset.index + '/extract', { method: 'POST' });
+    if (response.ok) { location.reload(); return; }
+    const body = await response.json().catch(() => ({}));
+    button.disabled = false;
+    button.textContent = 'Extract with AI';
+    showExtractionStatus(body.error ?? 'AI extraction failed. Try again, or ask an administrator to check the model connection.', true);
+  });
+  document.addEventListener('click', async (event) => {
+    const reject = event.target.closest('button.reject-field');
+    if (reject) {
+      const row = reject.closest('.extraction-field');
+      const field = reject.dataset.field;
+      const label = row?.querySelector('.field-label')?.textContent ?? 'Field';
+      reject.disabled = true;
+      reject.textContent = 'Rejecting…';
+      const response = await fetch('/api/titles/${escape(title.id)}/documents/' + reject.dataset.index + '/reject', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ fields: [field] }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        reject.disabled = false;
+        reject.textContent = 'Reject';
+        showExtractionStatus(body.error ?? 'That field could not be rejected. Try again.', true);
+        return;
+      }
+      for (const button of row?.querySelectorAll('button') ?? []) button.hidden = true;
+      const badge = document.createElement('span');
+      badge.className = 'badge rejected';
+      badge.textContent = 'Rejected';
+      row?.querySelector('.field-side')?.append(badge);
+      showExtractionStatus('Rejected ' + label + '. The order is unchanged.');
+      return;
+    }
+    const accept = event.target.closest('button.accept-field');
+    if (!accept) return;
+    const row = accept.closest('.extraction-field');
+    const field = accept.dataset.field;
+    const label = row?.querySelector('.field-label')?.textContent ?? 'Field';
+    accept.disabled = true;
+    accept.textContent = 'Adding…';
+    showExtractionStatus('Adding ' + label + ' to the order…');
+    const response = await fetch('/api/titles/${escape(title.id)}/documents/' + accept.dataset.index + '/accept', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ fields: [field] }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      accept.disabled = false;
+      accept.textContent = 'Accept';
+      showExtractionStatus(body.error ?? 'That field could not be added. Try again.', true);
+      return;
+    }
+    for (const button of row?.querySelectorAll('button') ?? []) button.hidden = true;
+    const badge = document.createElement('span');
+    badge.className = 'badge accepted';
+    badge.textContent = 'Accepted';
+    row?.querySelector('.field-side')?.append(badge);
+    updateDetails(body.title);
+    showExtractionStatus('Added ' + label + ' to the order.');
   });
   const documentsList = document.getElementById('documents-list');
   const moreDocuments = document.getElementById('more-documents');
@@ -465,6 +660,13 @@ const server = createServer(async (request, response) => {
     if (imported.error) return sendJson(response, 400, { error: imported.error });
     return sendJson(response, 201, { titles: imported.titles });
   }
+  if (request.method === 'POST' && path === '/api/model-config') {
+    const body = await readJson(request);
+    if (body === null) return sendJson(response, 400, { error: 'Send a JSON body with a model URL and model name.' });
+    const saved = modelConfig.set(body);
+    if (saved.error) return sendJson(response, 400, { error: saved.error });
+    return sendJson(response, 200, { model: saved.config });
+  }
   const single = /^\/api\/titles\/([^/]+)$/.exec(path);
   if (request.method === 'GET' && single) {
     const title = store.get(single[1]);
@@ -473,10 +675,32 @@ const server = createServer(async (request, response) => {
   const documents = /^\/api\/titles\/([^/]+)\/documents$/.exec(path);
   if (request.method === 'POST' && documents) {
     const body = await readJson(request);
-    const added = store.addDocument(documents[1], body?.name);
+    const added = store.addDocument(documents[1], body?.name, body?.text);
     if (!added) return sendJson(response, 404, { error: 'No title order with that id.' });
     if (added.error) return sendJson(response, 400, { error: added.error });
     return sendJson(response, 201, { title: added.title });
+  }
+  const extract = /^\/api\/titles\/([^/]+)\/documents\/(\d+)\/extract$/.exec(path);
+  if (request.method === 'POST' && extract) {
+    const extracted = await extractDocument({ store, modelConfigStore: modelConfig, titleId: extract[1], documentIndex: Number(extract[2]) });
+    if (extracted.error) return sendJson(response, extracted.status, { error: extracted.error });
+    return sendJson(response, 200, { extraction: extracted.extraction, title: extracted.title });
+  }
+  const accept = /^\/api\/titles\/([^/]+)\/documents\/(\d+)\/accept$/.exec(path);
+  if (request.method === 'POST' && accept) {
+    const body = await readJson(request);
+    if (body === null) return sendJson(response, 400, { error: 'Send a JSON body with the fields to accept.' });
+    const accepted = acceptExtraction({ store, titleId: accept[1], documentIndex: Number(accept[2]), fields: body.fields });
+    if (accepted.error) return sendJson(response, accepted.status, { error: accepted.error });
+    return sendJson(response, 200, { title: accepted.title, extraction: accepted.extraction });
+  }
+  const reject = /^\/api\/titles\/([^/]+)\/documents\/(\d+)\/reject$/.exec(path);
+  if (request.method === 'POST' && reject) {
+    const body = await readJson(request);
+    if (body === null) return sendJson(response, 400, { error: 'Send a JSON body with the fields to reject.' });
+    const rejected = rejectExtraction({ store, titleId: reject[1], documentIndex: Number(reject[2]), fields: body.fields });
+    if (rejected.error) return sendJson(response, rejected.status, { error: rejected.error });
+    return sendJson(response, 200, { title: rejected.title, extraction: rejected.extraction });
   }
   const received = /^\/api\/titles\/([^/]+)\/documents\/(\d+)\/received$/.exec(path);
   if (request.method === 'POST' && received) {
