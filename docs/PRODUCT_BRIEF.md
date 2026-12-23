@@ -17,7 +17,7 @@ Title production — turning a purchase or refinance into a clean title commitme
 
 One fast, beautiful workspace for the whole order — intake, search & exam, curative, commitment & policy, closing and post-closing — where AI extracts, summarises and drafts with citations, and a human examiner approves every material line.
 
-## Success signals
+## What success looks like
 
 - Median intake-to-commitment-ready time: same day for clean residential orders.
 - Share of AI-drafted commitment lines accepted without edit.
@@ -25,7 +25,7 @@ One fast, beautiful workspace for the whole order — intake, search & exam, cur
 - Zero defects reaching issuance uncaught; every AI action audited.
 - Fast, high-coverage delivery through the Mainworks factory.
 
-## Current bets and priority
+## Current bets
 
 1. **Beautiful workbench (now):** a shared design system and polished, responsive UI for worklist, order detail, intake, import and order tabs; every state designed and visually proven.
 2. **Documents & AI intake:** document checklist/upload, AI extraction with source citations and human review.
