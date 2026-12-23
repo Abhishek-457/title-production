@@ -79,6 +79,9 @@ const homePage = () => {
   .status.done { color: #17733a; }
   .empty { margin: 0; color: #4a5160; }
   .error { min-height: 1.2em; margin: 8px 0 0; color: #b42318; }
+  .duplicates { margin-top: 12px; overflow-wrap: anywhere; }
+  .duplicates p { margin: 0 0 8px; font-weight: 600; }
+  .duplicates ul { margin: 0 0 8px; padding-left: 20px; }
   @media (min-width: 600px) {
     form.add { grid-template-columns: 1fr 1fr; align-items: end; }
     form.add .wide { grid-column: 1 / -1; }
@@ -108,12 +111,14 @@ const homePage = () => {
       <label>Buyer<input name="buyer" placeholder="Maya Chen"></label>
       <label>Seller<input name="seller" placeholder="Luis Ortega"></label>
       <label>Lender<input name="lender" placeholder="First Bank"></label>
+      <label>Lender loan number<input name="loanNumber" placeholder="LN-001"></label>
       <label>Loan amount<input name="loanAmount" type="number" min="0" step="0.01" inputmode="decimal" placeholder="420000"></label>
       <label>Sales price<input name="salesPrice" type="number" min="0" step="0.01" inputmode="decimal" placeholder="525000"></label>
       <label>Closing date<input name="closingDate" type="date"></label>
       <button type="submit" class="wide">Add order</button>
     </form>
     <p class="error" id="error" role="status"></p>
+    <div class="duplicates" id="duplicates" hidden></div>
   </section>
   <section>
     <h2>Title orders</h2>
@@ -124,14 +129,37 @@ const homePage = () => {
 <script>
   const form = document.getElementById('add-form');
   const error = document.getElementById('error');
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
+  const duplicates = document.getElementById('duplicates');
+  const submitOrder = async (overrideDuplicates = false) => {
     error.textContent = '';
+    duplicates.hidden = true;
+    duplicates.replaceChildren();
     const data = Object.fromEntries(new FormData(form));
+    if (overrideDuplicates) data.overrideDuplicates = true;
     const response = await fetch('/api/titles', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
     if (response.ok) { location.reload(); return; }
     const body = await response.json().catch(() => ({}));
+    if (response.status === 409 && Array.isArray(body.duplicates)) {
+      const heading = document.createElement('p');
+      heading.textContent = 'Possible duplicate order';
+      const list = document.createElement('ul');
+      for (const match of body.duplicates) {
+        const item = document.createElement('li');
+        item.textContent = match.fileNumber + ' · ' + match.property + ' · Loan ' + match.loanNumber;
+        list.append(item);
+      }
+      const addAnyway = document.createElement('button');
+      addAnyway.type = 'button';
+      addAnyway.textContent = 'Add anyway';
+      addAnyway.addEventListener('click', () => submitOrder(true));
+      duplicates.replaceChildren(heading, list, addAnyway);
+      duplicates.hidden = false;
+    }
     error.textContent = body.error ?? 'Check the order details, then add the order again.';
+  };
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    submitOrder();
   });
   const list = document.getElementById('orders-list');
   const moreOrders = document.getElementById('more-orders');
@@ -178,6 +206,7 @@ const server = createServer(async (request, response) => {
     const body = await readJson(request);
     if (body === null) return sendJson(response, 400, { error: 'Send a JSON body with a property and county.' });
     const created = store.create(body);
+    if (created.duplicates) return sendJson(response, 409, { error: 'Review the matching order or choose Add anyway.', duplicates: created.duplicates });
     if (created.error) return sendJson(response, 400, { error: created.error });
     return sendJson(response, 201, { title: created.title });
   }

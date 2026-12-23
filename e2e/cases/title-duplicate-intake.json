@@ -113,7 +113,7 @@
     {
       "kind": "command",
       "name": "the original and overridden orders both appear in the worklist",
-      "run": "node -e 'const base = process.env.TARGET_URL; (async () => { const titles = (await (await fetch(new URL(\"/api/titles\", base))).json()).titles; const matches = titles.filter((title) => title.loanNumber === \"LN-001\" && title.property.replace(/[^a-z0-9]+/gi, \" \").trim().replace(/\\s+/g, \" \").toLowerCase() === \"120 main st\"); const html = await (await fetch(new URL(\"/\", base))).text(); if (matches.length !== 2 || new Set(matches.map((title) => title.id)).size !== 2 || !matches.some((title) => title.id === \"{{originalId}}\") || !matches.every((title) => html.includes(title.fileNumber))) process.exit(1); })()'",
+      "run": "node -e 'const base = process.env.TARGET_URL; (async () => { const titles = (await (await fetch(new URL(\"/api/titles\", base))).json()).titles; const normalized = (value) => value.replace(/[^a-z0-9]+/gi, \" \").trim().replace(/\\s+/g, \" \").toLowerCase(); const matches = titles.filter((title) => title.loanNumber && normalized(title.loanNumber) === \"ln 001\" && normalized(title.property) === \"120 main st\"); const html = await (await fetch(new URL(\"/\", base))).text(); if (matches.length !== 2 || new Set(matches.map((title) => title.id)).size !== 2 || !matches.some((title) => title.id === \"{{originalId}}\") || !matches.every((title) => html.includes(title.fileNumber))) process.exit(1); })()'",
       "timeoutSeconds": 30
     }
   ]

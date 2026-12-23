@@ -6,6 +6,8 @@ export const defaultTitlesFile = fileURLToPath(new URL('../data/titles.json', im
 
 const textOrNull = (value) => (typeof value === 'string' ? value.trim() || null : null);
 
+const normalize = (value) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
+
 const amountField = (value, label) => {
   if (value === undefined || value === null || (typeof value === 'string' && value.trim() === '')) return { value: null };
   if (typeof value !== 'number' && typeof value !== 'string') return { error: `${label} must be a number of 0 or more.` };
@@ -22,6 +24,12 @@ const dateField = (value) => {
   const parsed = new Date(`${date}T00:00:00Z`);
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return { error: 'Closing date must be a date like 2026-12-31.' };
   return { value: date };
+};
+
+const loanNumberField = (value) => {
+  if (value === undefined || value === null || (typeof value === 'string' && !value.trim())) return { value: null };
+  if (typeof value !== 'string') return { error: 'Loan number must be text.' };
+  return { value: value.trim() };
 };
 
 export const validateTitleInput = (input) => {
@@ -46,6 +54,8 @@ export const validateTitleInput = (input) => {
   if (salesPrice.error) return salesPrice;
   const closingDate = dateField(source.closingDate);
   if (closingDate.error) return closingDate;
+  const loanNumber = loanNumberField(source.loanNumber);
+  if (loanNumber.error) return loanNumber;
 
   return {
     property,
@@ -54,6 +64,7 @@ export const validateTitleInput = (input) => {
     buyer: textOrNull(source.buyer),
     seller: textOrNull(source.seller),
     lender: textOrNull(source.lender),
+    loanNumber: loanNumber.value,
     loanAmount: loanAmount.value,
     salesPrice: salesPrice.value,
     closingDate: closingDate.value,
@@ -103,6 +114,21 @@ export const openTitleStore = (filePath = defaultTitlesFile) => {
     create: (input) => {
       const validated = validateTitleInput(input);
       if (validated.error) return { error: validated.error };
+      if (validated.loanNumber && input?.overrideDuplicates !== true) {
+        const property = normalize(validated.property);
+        const loanNumber = normalize(validated.loanNumber);
+        const duplicates = titles.filter((title) => (
+          typeof title?.loanNumber === 'string'
+          && normalize(title.property) === property
+          && normalize(title.loanNumber) === loanNumber
+        )).map((title) => ({
+          id: title.id,
+          fileNumber: title.fileNumber,
+          property: title.property,
+          loanNumber: title.loanNumber,
+        }));
+        if (duplicates.length) return { duplicates };
+      }
       const title = {
         id: nextId(),
         fileNumber: nextFileNumber(),
@@ -112,6 +138,7 @@ export const openTitleStore = (filePath = defaultTitlesFile) => {
         buyer: validated.buyer,
         seller: validated.seller,
         lender: validated.lender,
+        loanNumber: validated.loanNumber,
         loanAmount: validated.loanAmount,
         salesPrice: validated.salesPrice,
         closingDate: validated.closingDate,
