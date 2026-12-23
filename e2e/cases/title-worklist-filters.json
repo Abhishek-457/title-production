@@ -101,12 +101,14 @@
       "kind": "command",
       "name": "the responsive filter journey and worklist are captured at 390px",
       "run": "UI_WIDTH=390 node browser-tests/title-worklist-filters.mjs",
+      "serial": true,
       "timeoutSeconds": 180
     },
     {
       "kind": "command",
       "name": "the responsive filter journey and worklist are captured at 1280px",
       "run": "UI_WIDTH=1280 node browser-tests/title-worklist-filters.mjs",
+      "serial": true,
       "timeoutSeconds": 180
     }
   ]
