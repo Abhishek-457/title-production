@@ -47,8 +47,62 @@ test('unit:title-order-store saves every intake field with a generated file numb
     closingDate: '2026-12-31',
     status: 'open',
     activity: [],
+    documents: [],
   });
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [created.title]);
+});
+
+test('unit:title-order-documents adds trimmed missing documents and persists the full workload', async (t) => {
+  const file = await temporaryFile(t);
+  const store = openTitleStore(file);
+  const created = store.create({ property: '18 Document Way', county: 'Travis' });
+  const names = ['Warranty deed', 'Loan payoff', 'Owner affidavit', 'Tax certificate', 'HOA estoppel', 'Survey'];
+
+  for (const name of names) {
+    const added = store.addDocument(created.title.id, `  ${name}  `);
+    assert.equal(added.error, undefined);
+    assert.deepEqual(added.title.documents.at(-1), { name, status: 'missing', receivedAt: null });
+  }
+
+  const saved = openTitleStore(file).get(created.title.id);
+  assert.deepEqual(saved.documents, names.map((name) => ({ name, status: 'missing', receivedAt: null })));
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8'))[0].documents, saved.documents);
+});
+
+test('unit:title-order-documents refuses an empty name without changing memory or disk', async (t) => {
+  const file = await temporaryFile(t);
+  const store = openTitleStore(file);
+  const created = store.create({ property: '18 Document Way', county: 'Travis' });
+  store.addDocument(created.title.id, 'Warranty deed');
+  const before = structuredClone(store.get(created.title.id));
+  const savedBefore = await readFile(file, 'utf8');
+
+  for (const name of ['', '   ', null, 42]) {
+    assert.deepEqual(store.addDocument(created.title.id, name), { error: 'Add a document name.' });
+    assert.deepEqual(store.get(created.title.id), before);
+    assert.equal(await readFile(file, 'utf8'), savedBefore);
+  }
+  assert.equal(store.addDocument('T-999', 'Warranty deed'), null);
+});
+
+test('unit:title-order-documents marks one document received and persists its timestamp', async (t) => {
+  const file = await temporaryFile(t);
+  const store = openTitleStore(file);
+  const created = store.create({ property: '18 Document Way', county: 'Travis' });
+  store.addDocument(created.title.id, 'Warranty deed');
+  store.addDocument(created.title.id, 'Loan payoff');
+
+  const received = store.receiveDocument(created.title.id, 0);
+  assert.equal(received.title.documents[0].name, 'Warranty deed');
+  assert.equal(received.title.documents[0].status, 'received');
+  assert.equal(new Date(received.title.documents[0].receivedAt).toISOString(), received.title.documents[0].receivedAt);
+  assert.deepEqual(received.title.documents[1], { name: 'Loan payoff', status: 'missing', receivedAt: null });
+
+  const saved = openTitleStore(file).get(created.title.id);
+  assert.deepEqual(saved, received.title);
+  assert.equal(store.receiveDocument(created.title.id, 2), null);
+  assert.equal(store.receiveDocument('T-999', 0), null);
+  assert.deepEqual(store.get(created.title.id), saved);
 });
 
 test('unit:title-duplicate-intake matches normalized property and loan numbers without mutating the store', async (t) => {

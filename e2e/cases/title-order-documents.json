@@ -1,0 +1,119 @@
+{
+  "id": "title-order-documents",
+  "title": "Missing title-order documents are tracked and received",
+  "description": "The real document API saves a full workload, rejects failed writes, receives documents, and updates the capped detail list and worklist missing count.",
+  "tags": [],
+  "target": "any",
+  "required": false,
+  "secrets": [],
+  "steps": [
+    {
+      "kind": "http",
+      "name": "an order is added",
+      "method": "POST",
+      "path": "/api/titles",
+      "body": { "property": "18 Document Way", "county": "Travis", "transactionType": "purchase" },
+      "status": 201,
+      "expect": [
+        { "path": "title.status", "equals": "open" },
+        { "path": "title.documents", "type": "array" }
+      ],
+      "save": { "id": "title.id", "fileNumber": "title.fileNumber" }
+    },
+    {
+      "kind": "http",
+      "name": "an empty document name is refused",
+      "method": "POST",
+      "path": "/api/titles/{{id}}/documents",
+      "body": { "name": "   " },
+      "status": 400,
+      "expect": [{ "path": "error", "equals": "Add a document name." }]
+    },
+    {
+      "kind": "command",
+      "name": "the refused document leaves the order unchanged",
+      "run": "node -e 'fetch(new URL(\"/api/titles/{{id}}\", process.env.TARGET_URL)).then(async (r) => { const { title } = await r.json(); if (!r.ok || title.documents.length !== 0) process.exit(1); })'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "http",
+      "name": "an unknown document index is refused",
+      "method": "POST",
+      "path": "/api/titles/{{id}}/documents/0/received",
+      "status": 404,
+      "expect": [{ "path": "error", "equals": "No document with that index." }]
+    },
+    {
+      "kind": "http",
+      "name": "a trimmed missing document is added",
+      "method": "POST",
+      "path": "/api/titles/{{id}}/documents",
+      "body": { "name": "  Warranty deed  " },
+      "status": 201,
+      "expect": [{ "path": "title.documents", "includes": { "name": "Warranty deed", "status": "missing", "receivedAt": null } }]
+    },
+    {
+      "kind": "http",
+      "name": "a second missing document is added",
+      "method": "POST",
+      "path": "/api/titles/{{id}}/documents",
+      "body": { "name": "Loan payoff" },
+      "status": 201,
+      "expect": [{ "path": "title.documents", "includes": { "name": "Loan payoff", "status": "missing", "receivedAt": null } }]
+    },
+    {
+      "kind": "command",
+      "name": "the detail page lists both missing documents with receive actions",
+      "run": "node -e 'fetch(new URL(\"/titles/{{id}}\", process.env.TARGET_URL)).then(async (r) => { const html = await r.text(); const panel = /<section id=\"documents\">([\\s\\S]*?)<\\/section>/.exec(html); if (!r.ok || !panel || !panel[1].includes(\"Warranty deed\") || !panel[1].includes(\"Loan payoff\") || (panel[1].match(/>Missing</g) || []).length !== 2 || (panel[1].match(/class=\"receive-document\"/g) || []).length !== 2 || !panel[1].includes(\"id=\\\"add-document-form\\\"\")) process.exit(1); })'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "the worklist shows two missing documents on this order",
+      "run": "node -e 'fetch(new URL(\"/\", process.env.TARGET_URL)).then(async (r) => { const html = await r.text(); const row = html.split(\"</li>\").find((part) => part.includes(\"{{fileNumber}}\") && part.includes(\"18 Document Way\")); if (!r.ok || !row || !row.includes(\"2 missing documents\")) process.exit(1); })'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "http",
+      "name": "the first document is received",
+      "method": "POST",
+      "path": "/api/titles/{{id}}/documents/0/received",
+      "status": 200,
+      "expect": [
+        { "path": "title.documents.0.status", "equals": "received" },
+        { "path": "title.documents.0.receivedAt", "exists": true },
+        { "path": "title.documents.1.status", "equals": "missing" }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "the detail page shows the received time and only the remaining receive action",
+      "run": "node -e 'Promise.all([fetch(new URL(\"/titles/{{id}}\", process.env.TARGET_URL)), fetch(new URL(\"/api/titles/{{id}}\", process.env.TARGET_URL))]).then(async ([page, api]) => { const html = await page.text(); const { title } = await api.json(); const panel = /<section id=\"documents\">([\\s\\S]*?)<\\/section>/.exec(html); const receivedRow = html.split(\"</li>\").find((part) => part.includes(\"Warranty deed\")); if (!page.ok || !panel || !receivedRow || !receivedRow.includes(\"Received\") || !receivedRow.includes(title.documents[0].receivedAt) || (panel[1].match(/class=\"receive-document\"/g) || []).length !== 1) process.exit(1); })'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "the worklist missing count drops to one",
+      "run": "node -e 'fetch(new URL(\"/\", process.env.TARGET_URL)).then(async (r) => { const html = await r.text(); const row = html.split(\"</li>\").find((part) => part.includes(\"{{fileNumber}}\") && part.includes(\"18 Document Way\")); if (!r.ok || !row || !row.includes(\"1 missing document\") || row.includes(\"1 missing documents\")) process.exit(1); })'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "four more real documents make a capped six-document workload",
+      "run": "node -e 'const base = process.env.TARGET_URL; (async () => { for (const name of [\"Owner affidavit\", \"Tax certificate\", \"HOA estoppel\", \"Survey\"]) { const r = await fetch(new URL(\"/api/titles/{{id}}/documents\", base), { method: \"POST\", headers: { \"content-type\": \"application/json\" }, body: JSON.stringify({ name }) }); if (!r.ok) process.exit(1); } const { title } = await (await fetch(new URL(\"/api/titles/{{id}}\", base))).json(); const html = await (await fetch(new URL(\"/titles/{{id}}\", base))).text(); const shown = /<ul class=\"documents\" id=\"documents-list\">([\\s\\S]*?)<\\/ul>/.exec(html); const hidden = /<template id=\"more-documents\">([\\s\\S]*?)<\\/template>/.exec(html); const rows = (part) => (part.match(/<li class=\"document-entry\">/g) || []).length; if (title.documents.length !== 6 || !shown || !hidden || rows(shown[1]) !== 5 || rows(hidden[1]) !== 1 || !html.includes(\"Show 1 more\") || !html.includes(\"id=\\\"toggle-documents\\\"\")) process.exit(1); })()'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "receiving every remaining document drops the worklist count to zero",
+      "run": "node -e 'const base = process.env.TARGET_URL; (async () => { for (let index = 1; index < 6; index += 1) { const r = await fetch(new URL(`/api/titles/{{id}}/documents/${index}/received`, base), { method: \"POST\" }); if (!r.ok) process.exit(1); } const { title } = await (await fetch(new URL(\"/api/titles/{{id}}\", base))).json(); const html = await (await fetch(new URL(\"/\", base))).text(); const row = html.split(\"</li>\").find((part) => part.includes(\"{{fileNumber}}\") && part.includes(\"18 Document Way\")); if (title.documents.length !== 6 || !title.documents.every((document) => document.status === \"received\" && !Number.isNaN(Date.parse(document.receivedAt))) || !row || !row.includes(\"0 missing documents\")) process.exit(1); })()'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "the final detail page keeps all six received documents capped with their timestamps",
+      "run": "node -e 'Promise.all([fetch(new URL(\"/titles/{{id}}\", process.env.TARGET_URL)), fetch(new URL(\"/api/titles/{{id}}\", process.env.TARGET_URL))]).then(async ([page, api]) => { const html = await page.text(); const { title } = await api.json(); const panel = /<section id=\"documents\">([\\s\\S]*?)<\\/section>/.exec(html); const shown = /<ul class=\"documents\" id=\"documents-list\">([\\s\\S]*?)<\\/ul>/.exec(html); const hidden = /<template id=\"more-documents\">([\\s\\S]*?)<\\/template>/.exec(html); const rows = (part) => (part.match(/<li class=\"document-entry\">/g) || []).length; if (!page.ok || !panel || !shown || !hidden || rows(shown[1]) !== 5 || rows(hidden[1]) !== 1 || panel[1].includes(\"class=\\\"receive-document\\\"\") || !title.documents.every((document) => panel[1].includes(document.name) && panel[1].includes(document.receivedAt))) process.exit(1); })()'",
+      "timeoutSeconds": 30
+    }
+  ]
+}
