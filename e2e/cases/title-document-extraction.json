@@ -1,0 +1,18 @@
+{
+  "id": "title-document-extraction",
+  "title": "An uploaded document is AI-extracted with citations and reviewed field by field",
+  "description": "A real model endpoint returns cited, confident order fields for an uploaded document; the order detail review panel works at 390 and 1280 px, accepting fields updates the order, rejecting leaves it unchanged, activity records the document and model, and a failed call changes nothing.",
+  "tags": ["ui", "browser"],
+  "target": "any",
+  "required": false,
+  "secrets": [],
+  "steps": [
+    {
+      "kind": "command",
+      "name": "the uploaded document is extracted, reviewed, accepted and rejected at 390 and 1280 px",
+      "run": "node e2e/title-document-extraction.mjs",
+      "serial": true,
+      "timeoutSeconds": 180
+    }
+  ]
+}
