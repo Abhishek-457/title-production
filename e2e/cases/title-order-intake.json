@@ -1,0 +1,127 @@
+{
+  "id": "title-order-intake",
+  "title": "A title order is entered once and listed with its file number",
+  "description": "The worklist and API save both purchase and refinance orders with every intake field, generated file numbers and open status.",
+  "tags": [],
+  "target": "any",
+  "required": false,
+  "secrets": [],
+  "steps": [
+    {
+      "kind": "http",
+      "name": "the app answers health",
+      "method": "GET",
+      "path": "/healthz",
+      "status": 200,
+      "expect": [{ "path": "ok", "equals": true }]
+    },
+    {
+      "kind": "http",
+      "name": "a purchase order is saved with every intake field",
+      "method": "POST",
+      "path": "/api/titles",
+      "body": {
+        "property": "456 Oak Ave",
+        "county": "Travis",
+        "transactionType": "purchase",
+        "buyer": "Maya Chen",
+        "seller": "Luis Ortega",
+        "lender": "First Bank",
+        "loanAmount": 420000,
+        "salesPrice": 525000,
+        "closingDate": "2026-12-31"
+      },
+      "status": 201,
+      "expect": [
+        { "path": "title.id", "exists": true },
+        { "path": "title.fileNumber", "exists": true },
+        { "path": "title.status", "equals": "open" },
+        { "path": "title.property", "equals": "456 Oak Ave" },
+        { "path": "title.county", "equals": "Travis" },
+        { "path": "title.transactionType", "equals": "purchase" },
+        { "path": "title.buyer", "equals": "Maya Chen" },
+        { "path": "title.seller", "equals": "Luis Ortega" },
+        { "path": "title.lender", "equals": "First Bank" },
+        { "path": "title.loanAmount", "equals": 420000 },
+        { "path": "title.salesPrice", "equals": 525000 },
+        { "path": "title.closingDate", "equals": "2026-12-31" }
+      ],
+      "save": { "id": "title.id", "fileNumber": "title.fileNumber" }
+    },
+    {
+      "kind": "http",
+      "name": "a refinance order is saved with its own file number",
+      "method": "POST",
+      "path": "/api/titles",
+      "body": {
+        "property": "789 Pine Rd",
+        "county": "Williamson",
+        "transactionType": "refinance",
+        "buyer": "Noah Patel",
+        "seller": "Elena Rossi",
+        "lender": "Second Credit Union",
+        "loanAmount": 310000,
+        "salesPrice": 480000,
+        "closingDate": "2027-01-15"
+      },
+      "status": 201,
+      "expect": [
+        { "path": "title.fileNumber", "exists": true },
+        { "path": "title.status", "equals": "open" },
+        { "path": "title.property", "equals": "789 Pine Rd" },
+        { "path": "title.transactionType", "equals": "refinance" }
+      ],
+      "save": { "secondId": "title.id", "secondFileNumber": "title.fileNumber" }
+    },
+    {
+      "kind": "http",
+      "name": "the first order reads back by id",
+      "method": "GET",
+      "path": "/api/titles/{{id}}",
+      "status": 200,
+      "expect": [
+        { "path": "title.fileNumber", "equals": "{{fileNumber}}" },
+        { "path": "title.status", "equals": "open" },
+        { "path": "title.property", "equals": "456 Oak Ave" },
+        { "path": "title.transactionType", "equals": "purchase" },
+        { "path": "title.buyer", "equals": "Maya Chen" },
+        { "path": "title.seller", "equals": "Luis Ortega" },
+        { "path": "title.lender", "equals": "First Bank" },
+        { "path": "title.loanAmount", "equals": 420000 },
+        { "path": "title.salesPrice", "equals": 525000 },
+        { "path": "title.closingDate", "equals": "2026-12-31" }
+      ]
+    },
+    {
+      "kind": "http",
+      "name": "the second order reads back by id",
+      "method": "GET",
+      "path": "/api/titles/{{secondId}}",
+      "status": 200,
+      "expect": [
+        { "path": "title.fileNumber", "equals": "{{secondFileNumber}}" },
+        { "path": "title.status", "equals": "open" },
+        { "path": "title.property", "equals": "789 Pine Rd" },
+        { "path": "title.transactionType", "equals": "refinance" }
+      ]
+    },
+    {
+      "kind": "http",
+      "name": "the saved orders are listed",
+      "method": "GET",
+      "path": "/api/titles",
+      "status": 200,
+      "expect": [
+        { "path": "titles", "includes": { "id": "{{id}}", "fileNumber": "{{fileNumber}}", "property": "456 Oak Ave", "status": "open" } },
+        { "path": "titles", "includes": { "id": "{{secondId}}", "fileNumber": "{{secondFileNumber}}", "property": "789 Pine Rd", "status": "open" } },
+        { "path": "open", "type": "number" }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "the worklist lists both orders with their file numbers, properties and open status",
+      "run": "node -e 'fetch(process.env.TARGET_URL).then(async (r) => { const html = await r.text(); const rows = html.split(\"</li>\"); const has = (file, property) => rows.some((part) => part.includes(file) && part.includes(property) && part.includes(\"Open\")); const fields = [\"property\", \"county\", \"transactionType\", \"buyer\", \"seller\", \"lender\", \"loanAmount\", \"salesPrice\", \"closingDate\"]; if (!r.ok || \"{{fileNumber}}\" === \"{{secondFileNumber}}\" || !has(\"{{fileNumber}}\", \"456 Oak Ave\") || !has(\"{{secondFileNumber}}\", \"789 Pine Rd\") || !fields.every((name) => html.includes(`name=\"${name}\"`))) process.exit(1); })'",
+      "timeoutSeconds": 30
+    }
+  ]
+}
