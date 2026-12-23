@@ -41,6 +41,7 @@ test('unit:title-order-store saves every intake field with a generated file numb
     buyer: 'Maya Chen',
     seller: 'Luis Ortega',
     lender: 'First Bank',
+    loanNumber: null,
     loanAmount: 420000,
     salesPrice: 525000,
     closingDate: '2026-12-31',
@@ -48,6 +49,65 @@ test('unit:title-order-store saves every intake field with a generated file numb
     activity: [],
   });
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [created.title]);
+});
+
+test('unit:title-duplicate-intake matches normalized property and loan numbers without mutating the store', async (t) => {
+  const file = await temporaryFile(t);
+  const store = openTitleStore(file);
+  const original = store.create({ property: '120 Main St.', county: 'Travis', loanNumber: 'LN-001' }).title;
+  const before = await readFile(file, 'utf8');
+
+  const duplicate = store.create({ property: '  120   MAIN st ', county: 'Travis', loanNumber: ' ln 001 ' });
+
+  assert.equal(duplicate.title, undefined);
+  assert.deepEqual(duplicate.duplicates, [{
+    id: original.id,
+    fileNumber: original.fileNumber,
+    property: original.property,
+    loanNumber: original.loanNumber,
+  }]);
+  assert.deepEqual(store.list(), [original]);
+  assert.equal(await readFile(file, 'utf8'), before);
+});
+
+test('unit:title-duplicate-intake creates a matching order only with an explicit override', async (t) => {
+  const file = await temporaryFile(t);
+  const store = openTitleStore(file);
+  const original = store.create({ property: '120 Main St', county: 'Travis', loanNumber: 'LN-001' }).title;
+
+  const blocked = store.create({ property: '120 Main St', county: 'Travis', loanNumber: 'LN-001' });
+  const overridden = store.create({ property: '120 Main St', county: 'Travis', loanNumber: 'LN-001', overrideDuplicates: true });
+
+  assert.equal(blocked.title, undefined);
+  assert.equal(blocked.duplicates.length, 1);
+  assert.equal(overridden.error, undefined);
+  assert.equal(overridden.duplicates, undefined);
+  assert.notEqual(overridden.title.id, original.id);
+  assert.notEqual(overridden.title.fileNumber, original.fileNumber);
+  assert.deepEqual(store.list(), [original, overridden.title]);
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [original, overridden.title]);
+});
+
+test('unit:title-duplicate-intake allows missing or distinct values and rejects invalid loan numbers without writes', async (t) => {
+  const file = await temporaryFile(t);
+  const store = openTitleStore(file);
+  const original = store.create({ property: '120 Main St', county: 'Travis', loanNumber: 'LN-001' }).title;
+  const missing = store.create({ property: '120 Main St', county: 'Travis' });
+  const blank = store.create({ property: '120 Main St', county: 'Travis', loanNumber: '   ' });
+  const distinctProperty = store.create({ property: '121 Main St', county: 'Travis', loanNumber: 'LN-001' });
+  const distinctLoan = store.create({ property: '120 Main St', county: 'Travis', loanNumber: 'LN-002' });
+
+  assert.equal(missing.title.loanNumber, null);
+  assert.equal(blank.title.loanNumber, null);
+  assert.equal(distinctProperty.error, undefined);
+  assert.equal(distinctLoan.error, undefined);
+  const before = await readFile(file, 'utf8');
+  for (const loanNumber of [42, true, {}, []]) {
+    assert.equal(store.create({ property: '120 Main St', county: 'Travis', loanNumber }).error, 'Loan number must be text.');
+  }
+  assert.equal(store.list().length, 5);
+  assert.deepEqual(store.list()[0], original);
+  assert.equal(await readFile(file, 'utf8'), before);
 });
 
 test('unit:title-order-store persists orders and reads them after a restart', async (t) => {
