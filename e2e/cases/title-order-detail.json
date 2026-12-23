@@ -1,0 +1,27 @@
+{
+  "id": "title-order-detail",
+  "title": "A saved title order is readable from its detail page",
+  "description": "The order detail page shows the saved order and its county.",
+  "tags": [],
+  "target": "any",
+  "required": false,
+  "secrets": [],
+  "steps": [
+    {
+      "kind": "http",
+      "name": "a title order is saved",
+      "method": "POST",
+      "path": "/api/titles",
+      "body": { "property": "12 Detail Ave", "county": "Travis" },
+      "status": 201,
+      "expect": [{ "path": "title.id", "exists": true }, { "path": "title.property", "equals": "12 Detail Ave" }],
+      "save": { "id": "title.id" }
+    },
+    {
+      "kind": "command",
+      "name": "the order detail page shows the saved order",
+      "run": "node --input-type=module -e \"const html = await (await fetch(new URL('/titles/{{id}}', process.env.TARGET_URL))).text(); if (!html.includes('12 Detail Ave') || !html.includes('Travis County') || !html.includes('<h2>County sources</h2>')) process.exit(1);\"",
+      "timeoutSeconds": 30
+    }
+  ]
+}

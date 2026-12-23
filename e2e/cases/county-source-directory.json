@@ -1,0 +1,43 @@
+{
+  "id": "county-source-directory",
+  "title": "County records sources are maintained and linked from orders",
+  "description": "A source is added and updated by county plus name, filtered case-insensitively, and linked from its order detail page.",
+  "tags": [],
+  "target": "any",
+  "required": false,
+  "secrets": [],
+  "steps": [
+    {
+      "kind": "http",
+      "name": "the app answers health",
+      "method": "GET",
+      "path": "/healthz",
+      "status": 200,
+      "expect": [{ "path": "ok", "equals": true }]
+    },
+    {
+      "kind": "command",
+      "name": "a source is saved, updated once, shown in county results and linked from its order",
+      "run": "node --input-type=module -e \"const root = new URL(process.env.TARGET_URL); const unique = Date.now() + '-' + Math.random().toString(16).slice(2); const county = 'Proof' + unique; const post = async (path, body) => { const response = await fetch(new URL(path, root), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); const data = await response.json(); if (!response.ok) throw new Error(response.status + ' ' + JSON.stringify(data)); return data; }; const order = await post('/api/titles', { property: '1 Proof Plaza', county }); const first = await post('/api/county-sources', { county, name: 'County Clerk', url: 'https://records.example.com/' + unique, coverageNote: 'All deeds', retrievalGuidance: 'Search by name' }); await post('/api/county-sources', { county: county.toUpperCase(), name: 'County Clerk', url: 'https://updated.example.com/' + unique, coverageNote: 'Deeds since 1840', retrievalGuidance: 'Search grantor first' }); await post('/api/county-sources', { county: 'Other' + unique, name: 'Other Clerk', url: 'https://other.example.com/' + unique }); const directory = await (await fetch(new URL('/counties?county=' + encodeURIComponent(county.toLowerCase()), root))).text(); const detail = await (await fetch(new URL('/titles/' + order.title.id, root))).text(); const link = '<a href=\\\"https://updated.example.com/' + unique + '\\\" target=\\\"_blank\\\" rel=\\\"noopener noreferrer\\\">County Clerk</a>'; if (first.source.county !== county || first.source.name !== 'County Clerk' || !directory.includes('Deeds since 1840') || !directory.includes('Search grantor first') || directory.includes('Other Clerk') || directory.split(link).length !== 2 || !detail.includes(link) || !detail.includes('Deeds since 1840')) process.exit(1);\"",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "invalid sources answer 400 without adding a source",
+      "run": "node --input-type=module -e \"const root = new URL(process.env.TARGET_URL); const county = 'Invalid' + Date.now() + '-' + Math.random().toString(16).slice(2); const order = await (await fetch(new URL('/api/titles', root), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ property: '4 Proof Way', county }) })).json(); const source = { county, name: 'Bad Source', url: 'https://bad.example.com/' + order.title.id }; const invalid = [{ ...source, county: 7 }, { ...source, name: 7 }, { ...source, url: 7 }, { ...source, url: 'ftp://bad.example.com' }]; for (const body of invalid) { const response = await fetch(new URL('/api/county-sources', root), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); if (response.status !== 400) process.exit(1); } const detail = await (await fetch(new URL('/titles/' + order.title.id, root))).text(); if (detail.includes('Bad Source')) process.exit(1);\"",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "an order with no source shows an empty state and order link",
+      "run": "node --input-type=module -e \"const root = new URL(process.env.TARGET_URL); const county = 'Empty' + Date.now() + '-' + Math.random().toString(16).slice(2); const response = await fetch(new URL('/api/titles', root), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ property: '2 Proof Lane', county }) }); const { title } = await response.json(); const detail = await (await fetch(new URL('/titles/' + title.id, root))).text(); const section = /<section>\\s*<h2>County sources<\\/h2>[\\s\\S]*?<\\/section>/.exec(detail); if (!response.ok || !section || !section[0].includes('No sources saved for ' + county + ' County yet.') || !section[0].includes('<a class=\\\"back\\\" href=\\\"/titles/' + title.id + '\\\">Back to order</a>')) process.exit(1);\"",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "six sources collapse to five with a count that expands",
+      "run": "node --input-type=module -e \"const root = new URL(process.env.TARGET_URL); const unique = 'Cap' + Date.now() + '-' + Math.random().toString(16).slice(2); const order = await (await fetch(new URL('/api/titles', root), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ property: '3 Proof Court', county: unique }) })).json(); for (let index = 1; index <= 6; index += 1) { const response = await fetch(new URL('/api/county-sources', root), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ county: unique, name: 'Source ' + index, url: 'https://source' + index + '.example.com/' + unique }) }); if (!response.ok) process.exit(1); } const detail = await (await fetch(new URL('/titles/' + order.title.id, root))).text(); const section = /<section>\\s*<h2>County sources<\\/h2>[\\s\\S]*?<\\/section>/.exec(detail); const list = /<ul class=\\\"sources\\\" id=\\\"county-source-list\\\">([\\s\\S]*?)<\\/ul>/.exec(section?.[0] ?? ''); const hidden = /<template id=\\\"more-county-sources\\\">([\\s\\S]*?)<\\/template>/.exec(section?.[0] ?? ''); const rows = (part) => (part?.match(/<li class=\\\"source\\\">/g) || []).length; if (!list || !hidden || rows(list[1]) !== 5 || rows(hidden[1]) !== 1 || !section[0].includes('Show 1 more') || !section[0].includes('id=\\\"toggle-county-sources\\\"')) process.exit(1);\"",
+      "timeoutSeconds": 30
+    }
+  ]
+}
