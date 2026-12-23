@@ -1,6 +1,7 @@
 {
   "app": {
-    "url": "http://46.62.145.182:43911/"
+    "url": "http://46.62.145.182:43911/",
+    "healthUrl": "http://46.62.145.182:43911/healthz"
   },
   "delivery": {
     "mode": "local",
@@ -17,19 +18,8 @@
     "previews": "local",
     "candidateMaxChanges": 5,
     "productionVerification": true,
-    "applications": [
-      {
-        "id": "title-workspace",
-        "kind": "node",
-        "directory": ".",
-        "build": null,
-        "start": "MAINWORKS_SERVED_COMMIT=\"$(git rev-parse HEAD)\" npm start",
-        "versionPath": "/healthz"
-      }
-    ],
-    "cases": {
-      "title-published-workspace": "title-workspace"
-    }
+    "applications": [],
+    "cases": {}
   },
   "e2e": {
     "serve": {

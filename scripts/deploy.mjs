@@ -14,6 +14,7 @@ const pidFile = process.env.MAINWORKS_DEPLOY_PID_FILE || join(root, '.mainworks'
 const deployDirectory = process.env.MAINWORKS_DEPLOY_DIRECTORY || join(root, '.mainworks', 'title-deploy');
 const execFileAsync = promisify(execFile);
 const stagingDirectory = `${deployDirectory}.next-${process.pid}`;
+const backupDirectory = `${deployDirectory}.previous-${process.pid}`;
 const archive = await execFileAsync('git', ['-C', root, 'archive', commit], { encoding: 'buffer', maxBuffer: 100 * 1024 * 1024 });
 await rm(stagingDirectory, { recursive: true, force: true });
 await mkdir(stagingDirectory, { recursive: true });
@@ -27,47 +28,77 @@ await new Promise((resolve, reject) => {
 });
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const trackedPid = async () => {
-  try { return JSON.parse(await readFile(pidFile, 'utf8')).pid; } catch { return null; }
+const groupAlive = (pid) => { try { process.kill(-pid, 0); return true; } catch { return false; } };
+const tracked = async () => {
+  try { return JSON.parse(await readFile(pidFile, 'utf8')); } catch { return null; }
 };
 const stop = async (pid) => {
-  if (!pid || !alive(pid)) return;
+  if (!pid || !groupAlive(pid)) return;
   let command = '';
   try { command = (await readFile(`/proc/${pid}/cmdline`, 'utf8')).replaceAll('\0', ' '); } catch {}
   if (command && !command.includes('npm') && !command.includes('server.mjs')) return;
   for (const signal of ['SIGTERM', 'SIGKILL']) {
     try { process.kill(-pid, signal); } catch {}
     for (let attempt = 0; attempt < 20; attempt += 1) {
-      if (!alive(pid)) return;
+      if (!groupAlive(pid)) return;
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
   }
 };
+const start = (directory, serveCommit) => {
+  const env = { ...process.env, PORT: String(port), MAINWORKS_SERVED_COMMIT: serveCommit };
+  delete env.MAINWORKS_E2E_SERVE_PORT;
+  delete env.MAINWORKS_SERVE_PORT;
+  delete env.GRAPHYARD_E2E_SERVE_PORT;
+  const child = spawn('npm', ['start'], { cwd: directory, env, detached: true, stdio: 'ignore' });
+  child.on('error', () => {});
+  child.unref();
+  return child;
+};
+const healthy = async (serveCommit, child) => {
+  const health = `http://127.0.0.1:${port}/healthz`;
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (child.exitCode !== null) return false;
+    try {
+      const response = await fetch(health);
+      const body = await response.json();
+      if (response.status === 200 && body.ok === true) return body.commit === serveCommit;
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
+};
+const writePid = (pid, serveCommit) => writeFile(pidFile, `${JSON.stringify({ pid, commit: serveCommit })}\n`);
 
-await stop(await trackedPid());
-if (existsSync(join(deployDirectory, 'data'))) await cp(join(deployDirectory, 'data'), join(stagingDirectory, 'data'), { recursive: true });
-await rm(deployDirectory, { recursive: true, force: true });
+const previous = await tracked();
+await stop(previous?.pid);
+const sourceData = existsSync(join(deployDirectory, 'data')) ? join(deployDirectory, 'data') : join(root, 'data');
+if (existsSync(sourceData)) await cp(sourceData, join(stagingDirectory, 'data'), { recursive: true });
+await rm(backupDirectory, { recursive: true, force: true });
+const hadPrevious = existsSync(deployDirectory);
+if (hadPrevious) await rename(deployDirectory, backupDirectory);
 await rename(stagingDirectory, deployDirectory);
 await mkdir(dirname(pidFile), { recursive: true });
-const child = spawn('npm', ['start'], { cwd: deployDirectory, env: { ...process.env, PORT: String(port), MAINWORKS_SERVED_COMMIT: commit }, detached: true, stdio: 'ignore' });
-child.on('error', () => {});
-child.unref();
-if (!child.pid) throw new Error('The title workspace did not start.');
-await writeFile(pidFile, `${JSON.stringify({ pid: child.pid, commit })}\n`);
-
-const health = `http://127.0.0.1:${port}/healthz`;
-for (let attempt = 0; attempt < 100; attempt += 1) {
-  if (child.exitCode !== null) break;
-  try {
-    const response = await fetch(health);
-    const body = await response.json();
-    if (response.status === 200 && body.ok === true && body.commit === commit) {
-      console.log(`title-production ${commit} serving on port ${port}`);
-      process.exit(0);
+let child;
+try {
+  child = start(deployDirectory, commit);
+  if (!child.pid) throw new Error('The title workspace did not start.');
+  await writePid(child.pid, commit);
+  if (!(await healthy(commit, child))) throw new Error(`The title workspace did not answer /healthz with ${commit}.`);
+  await rm(backupDirectory, { recursive: true, force: true });
+  console.log(`title-production ${commit} serving on port ${port}`);
+  process.exit(0);
+} catch (error) {
+  if (child?.pid) await stop(child.pid);
+  await rm(pidFile, { force: true });
+  await rm(deployDirectory, { recursive: true, force: true });
+  if (hadPrevious) {
+    await rename(backupDirectory, deployDirectory);
+    if (previous?.commit) {
+      const restored = start(deployDirectory, previous.commit);
+      if (restored.pid && await healthy(previous.commit, restored)) await writePid(restored.pid, previous.commit);
+      else { if (restored.pid) await stop(restored.pid); await rm(pidFile, { force: true }); }
     }
-  } catch {}
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw error;
 }
-await stop(child.pid);
-await rm(pidFile, { force: true });
-throw new Error(`The title workspace did not answer ${health} with ${commit}.`);
