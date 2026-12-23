@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { CSV_TEMPLATE, importTitleOrders } from './src/title-import.mjs';
 import { openTitleStore, titleStatuses } from './src/titles.mjs';
 
-const port = Number(process.env.MAINWORKS_E2E_SERVE_PORT || process.env.PORT || 43911);
+const port = Number(process.env.PORT || process.env.MAINWORKS_E2E_SERVE_PORT || 43911);
 const store = openTitleStore();
 
 const sendJson = (response, status, body) => {
@@ -350,7 +350,7 @@ const server = createServer(async (request, response) => {
     response.end(importPage());
     return;
   }
-  if (request.method === 'GET' && path === '/healthz') return sendJson(response, 200, { ok: true });
+  if (request.method === 'GET' && path === '/healthz') return sendJson(response, 200, { ok: true, commit: process.env.MAINWORKS_SERVED_COMMIT });
   const detail = /^\/titles\/([^/]+)$/.exec(path);
   if (request.method === 'GET' && detail) {
     const title = store.get(detail[1]);
@@ -404,6 +404,6 @@ const server = createServer(async (request, response) => {
   response.end('Not found\n');
 });
 
-server.listen(port, '127.0.0.1', () => {
-  console.log(`title-production serving on http://127.0.0.1:${port}/`);
+server.listen(port, '0.0.0.0', () => {
+  console.log(`title-production serving on http://0.0.0.0:${port}/`);
 });
