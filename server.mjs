@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { openTitleStore } from './src/titles.mjs';
+import { openTitleStore, titleStatuses } from './src/titles.mjs';
 
 const port = Number(process.env.PORT || process.env.MAINWORKS_E2E_SERVE_PORT || 43911);
 const store = openTitleStore();
@@ -27,19 +27,134 @@ const transactionLabel = (type) => (type ? `${type.charAt(0).toUpperCase()}${typ
 
 const orderRow = (title) => `<li class="order">
   <div class="order-main">
-    <span class="file-number">${escape(title.fileNumber ?? '')}</span>
+    <a class="file-number" href="/titles/${escape(title.id)}">${escape(title.fileNumber ?? '')}</a>
     <strong>${escape(title.property)}</strong>
     <span class="meta">${escape(title.county)} County${title.transactionType ? ` · ${escape(transactionLabel(title.transactionType))}` : ''}</span>
   </div>
   ${title.status === 'open'
     ? `<div class="order-side"><span class="status open">Open</span><form class="complete" data-id="${escape(title.id)}"><button type="submit">Mark complete</button></form></div>`
-    : '<div class="order-side"><span class="status done">Complete</span></div>'}
+    : `<div class="order-side"><span class="status ${title.status === 'complete' ? 'done' : 'open'}">${escape(transactionLabel(title.status))}</span></div>`}
 </li>`;
+
+const detailRow = (label, value) => `<div><dt>${escape(label)}</dt><dd>${escape(value ?? '—')}</dd></div>`;
+const activityRow = (entry) => `<li class="activity-entry"><div class="activity-meta"><strong>${escape(transactionLabel(entry.status))}</strong><time datetime="${escape(entry.at)}">${escape(entry.at)}</time></div>${entry.note ? `<p class="note">${escape(entry.note)}</p>` : ''}</li>`;
+
+const detailPage = (title) => {
+  const activity = (title.activity ?? []).slice().reverse();
+  const rows = activity.slice(0, 5).map(activityRow).join('\n');
+  const moreRows = activity.slice(5).map(activityRow).join('\n');
+  const more = activity.length - 5;
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escape(title.fileNumber ?? title.property)} · Title Production</title>
+<style>
+  :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f6f7f9; color: #16181d; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  a { color: #1f5eff; }
+  .back { display: inline-block; margin-bottom: 20px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; overflow-wrap: anywhere; }
+  .file-number { margin: 0 0 20px; color: #4a5160; }
+  section { background: #fff; border: 1px solid #dde1e7; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  h2 { font-size: 1rem; margin: 0 0 12px; }
+  .current { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+  .status { font-weight: 600; color: #17733a; }
+  form { display: grid; gap: 10px; }
+  label { display: grid; gap: 4px; font-size: .85rem; color: #4a5160; }
+  input, select { font: inherit; padding: 8px 10px; border: 1px solid #c6ccd6; border-radius: 6px; width: 100%; min-width: 0; background: #fff; color: inherit; }
+  button { font: inherit; padding: 8px 12px; border: 0; border-radius: 6px; background: #1f5eff; color: #fff; cursor: pointer; justify-self: start; }
+  button.text-button { background: none; color: #1f5eff; padding: 8px 0; }
+  dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin: 0; }
+  dl div { min-width: 0; }
+  dt { color: #4a5160; font-size: .85rem; margin-bottom: 4px; }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  li { border-top: 1px solid #e6e9ef; padding-top: 12px; }
+  li:first-child { border-top: 0; padding-top: 0; }
+  .activity-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+  time { color: #4a5160; font-size: .85rem; overflow-wrap: anywhere; }
+  .note { margin: 4px 0 0; overflow-wrap: anywhere; }
+  .empty { margin: 0; color: #4a5160; }
+  .error { min-height: 1.2em; margin: 0; color: #b42318; }
+  @media (min-width: 600px) { form { grid-template-columns: 1fr 1fr auto; align-items: end; } .error { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="/">← All title orders</a>
+  <h1>${escape(title.property)}</h1>
+  <p class="file-number">${escape(title.fileNumber ?? '')}</p>
+  <section>
+    <div class="current"><h2>Current status</h2><span class="status">${escape(transactionLabel(title.status))}</span></div>
+    <form id="status-form">
+      <label>Move to
+        <select name="status">${titleStatuses.map((status) => `<option value="${status}"${status === title.status ? ' selected' : ''}>${transactionLabel(status)}</option>`).join('')}</select>
+      </label>
+      <label>Note<input name="note" placeholder="What happened?"></label>
+      <button type="submit">Save status</button>
+      <p class="error" id="error" role="status"></p>
+    </form>
+  </section>
+  <section>
+    <h2>Details</h2>
+    <dl>
+      ${detailRow('County', `${title.county} County`)}
+      ${detailRow('Transaction type', transactionLabel(title.transactionType) || null)}
+      ${detailRow('Buyer', title.buyer)}
+      ${detailRow('Seller', title.seller)}
+      ${detailRow('Lender', title.lender)}
+      ${detailRow('Loan amount', title.loanAmount)}
+      ${detailRow('Sales price', title.salesPrice)}
+      ${detailRow('Closing date', title.closingDate)}
+    </dl>
+  </section>
+  <section>
+    <h2>Activity</h2>
+    ${activity.length ? `<ul class="activity" id="activity-list">${rows}</ul>${more > 0 ? `<template id="more-activity">${moreRows}</template>
+    <button type="button" class="text-button" id="toggle-activity" aria-expanded="false">Show ${more} more</button>` : ''}` : '<p class="empty">No activity yet.</p>'}
+  </section>
+</main>
+<script>
+  const form = document.getElementById('status-form');
+  const error = document.getElementById('error');
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    error.textContent = '';
+    const data = Object.fromEntries(new FormData(form));
+    const response = await fetch('/api/titles/${escape(title.id)}/status', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
+    if (response.ok) { location.reload(); return; }
+    const body = await response.json().catch(() => ({}));
+    error.textContent = body.error ?? 'Choose a listed status and save again.';
+  });
+  const activityList = document.getElementById('activity-list');
+  const moreActivity = document.getElementById('more-activity');
+  const toggleActivity = document.getElementById('toggle-activity');
+  if (toggleActivity) {
+    toggleActivity.addEventListener('click', () => {
+      if (toggleActivity.getAttribute('aria-expanded') === 'true') {
+        while (activityList.children.length > 5) activityList.lastElementChild.remove();
+        toggleActivity.textContent = 'Show ' + moreActivity.content.children.length + ' more';
+        toggleActivity.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      activityList.append(moreActivity.content.cloneNode(true));
+      toggleActivity.textContent = 'Show fewer';
+      toggleActivity.setAttribute('aria-expanded', 'true');
+    });
+  }
+</script>
+</body>
+</html>`;
+};
 
 const homePage = () => {
   const titles = store.list();
   const open = titles.filter((title) => title.status === 'open').length;
-  const complete = titles.length - open;
+  const complete = titles.filter((title) => title.status === 'complete').length;
   const rows = titles.slice(0, 5).map(orderRow).join('\n');
   const moreRows = titles.slice(5).map(orderRow).join('\n');
   const more = titles.length - 5;
@@ -170,6 +285,18 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (request.method === 'GET' && path === '/healthz') return sendJson(response, 200, { ok: true, commit: process.env.MAINWORKS_SERVED_COMMIT });
+  const detail = /^\/titles\/([^/]+)$/.exec(path);
+  if (request.method === 'GET' && detail) {
+    const title = store.get(detail[1]);
+    if (!title) {
+      response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      response.end('Not found\n');
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end(detailPage(title));
+    return;
+  }
   if (request.method === 'GET' && path === '/api/titles') {
     const titles = store.list();
     return sendJson(response, 200, { titles, open: titles.filter((title) => title.status === 'open').length });
@@ -185,6 +312,14 @@ const server = createServer(async (request, response) => {
   if (request.method === 'GET' && single) {
     const title = store.get(single[1]);
     return title ? sendJson(response, 200, { title }) : sendJson(response, 404, { error: 'No title order with that id.' });
+  }
+  const status = /^\/api\/titles\/([^/]+)\/status$/.exec(path);
+  if (request.method === 'POST' && status) {
+    const body = await readJson(request);
+    const changed = store.changeStatus(status[1], body?.status, body?.note);
+    if (!changed) return sendJson(response, 404, { error: 'No title order with that id.' });
+    if (changed.error) return sendJson(response, 400, { error: changed.error });
+    return sendJson(response, 200, { title: changed.title });
   }
   const complete = /^\/api\/titles\/([^/]+)\/complete$/.exec(path);
   if (request.method === 'POST' && complete) {
