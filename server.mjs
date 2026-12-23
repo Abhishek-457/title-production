@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { CSV_TEMPLATE, importTitleOrders } from './src/title-import.mjs';
 import { designStyles } from './src/styles.mjs';
-import { buildDocumentChecklist, defaultDocumentChecklist, maxDocumentFileSize, openTitleStore, titleStatuses } from './src/titles.mjs';
+import { buildDocumentChecklist, defaultDocumentChecklist, listDocumentItems, maxDocumentFileSize, missingDocumentCount, openTitleStore, titleStatuses } from './src/titles.mjs';
 
 const port = Number(process.env.PORT || process.env.MAINWORKS_E2E_SERVE_PORT || 43911);
 const store = openTitleStore(process.env.TITLE_DATA_FILE || undefined);
@@ -58,7 +58,7 @@ const escape = (value) => String(value).replace(/[&<>"']/g, (character) => (
 const transactionLabel = (type) => (type ? `${type.charAt(0).toUpperCase()}${type.slice(1)}` : '');
 
 const orderRow = (title) => {
-  const missing = (title.documents ?? []).filter((document) => document.status === 'missing').length;
+  const missing = missingDocumentCount(title);
   return `<li class="order">
   <div class="order-main">
     <a class="file-number" href="/titles/${escape(title.id)}">${escape(title.fileNumber ?? '')}</a>
@@ -81,38 +81,41 @@ const activityLabel = (entry) => (
 const activityRow = (entry) => `<li class="activity-entry"><div class="activity-meta"><strong>${escape(activityLabel(entry))}</strong><time datetime="${escape(entry.at)}">${escape(entry.at)}</time></div>${entry.note ? `<p class="note">${escape(entry.note)}</p>` : ''}</li>`;
 const fileSize = (bytes) => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.ceil(bytes / 1024))} KB`;
 const fileTypeLabel = (type) => ({ 'application/pdf': 'PDF', 'image/png': 'PNG', 'image/jpeg': 'JPEG' }[type] ?? type);
-const documentRow = (document, index, titleId) => {
-  const received = document.status === 'received';
+const documentItemRow = (item, titleId) => {
+  const received = item.status === 'received';
   const status = received ? 'received' : 'missing';
   const statusLabel = received ? 'Received' : 'Missing';
-  const file = document.file;
+  const file = item.file;
   const content = file
     ? `<div class="document-file">
         <span class="document-filename">${escape(file.name)}</span>
-        <span class="document-meta">${escape(fileTypeLabel(file.type))} · ${fileSize(file.size)} · Uploaded <time datetime="${escape(document.receivedAt)}">${escape((document.receivedAt ?? '').slice(0, 10))}</time></span>
+        <span class="document-meta">${escape(fileTypeLabel(file.type))} · ${fileSize(file.size)} · Uploaded <time datetime="${escape(item.receivedAt)}">${escape((item.receivedAt ?? '').slice(0, 10))}</time></span>
       </div>
       <div class="document-actions">
-        <a class="button secondary" href="/api/titles/${escape(titleId)}/documents/${index}/file" target="_blank" rel="noopener">Preview</a>
-        <a class="button secondary" href="/api/titles/${escape(titleId)}/documents/${index}/file?download=1" download>Download</a>
-        <form class="delete-document" data-index="${index}"><button type="submit" class="danger" aria-label="Delete ${escape(document.name)} file">Delete</button></form>
+        <a class="button secondary" href="/api/titles/${escape(titleId)}/documents/${item.index}/file" target="_blank" rel="noopener">Preview</a>
+        <a class="button secondary" href="/api/titles/${escape(titleId)}/documents/${item.index}/file?download=1" download>Download</a>
+        <form class="delete-document" data-index="${item.index}"><button type="submit" class="danger" aria-label="Delete ${escape(item.name)} file">Delete</button><span class="row-error" role="status" aria-live="polite"></span></form>
       </div>`
-    : document.receivedAt
-      ? `<time datetime="${escape(document.receivedAt)}">${escape(document.receivedAt)}</time>`
-      : `<form class="receive-document" data-index="${index}"><button type="submit" class="secondary">Mark received</button></form>`;
-  return `<li class="document-entry"><div class="document-head"><strong>${escape(document.name)}</strong><span class="document-status ${status}">${statusLabel}</span></div>${content}</li>`;
+    : item.receivedAt
+      ? `<time datetime="${escape(item.receivedAt)}">${escape(item.receivedAt)}</time>`
+      : `<div class="document-actions">
+        <button type="button" class="secondary upload-document" data-document-name="${escape(item.name)}">Upload file</button>
+        ${item.index !== null ? `<form class="receive-document" data-index="${item.index}"><button type="submit" class="text-button">Mark received</button></form>` : ''}
+      </div>`;
+  return `<li class="document-entry"><div class="document-head"><strong>${escape(item.name)}</strong><span class="document-status ${status}">${statusLabel}</span></div>${content}</li>`;
 };
-const checklistRow = (item) => `<li class="checklist-item"><strong>${escape(item.name)}</strong><span class="checklist-status ${item.status}">${item.status === 'received' ? 'Received' : 'Missing'}</span></li>`;
 
 const detailPage = (title) => {
   const activity = (title.activity ?? []).slice().reverse();
   const rows = activity.slice(0, 5).map(activityRow).join('\n');
   const moreRows = activity.slice(5).map(activityRow).join('\n');
   const more = activity.length - 5;
-  const documents = title.documents ?? [];
+  const items = listDocumentItems(title);
   const checklist = buildDocumentChecklist(title);
-  const documentRows = documents.slice(0, 5).map((document, index) => documentRow(document, index, title.id)).join('\n');
-  const moreDocumentRows = documents.slice(5).map((document, index) => documentRow(document, index + 5, title.id)).join('\n');
-  const moreDocuments = documents.length - 5;
+  const receivedRequired = checklist.filter((item) => item.status === 'received').length;
+  const documentRows = items.slice(0, 5).map((item) => documentItemRow(item, title.id)).join('\n');
+  const moreDocumentRows = items.slice(5).map((item) => documentItemRow(item, title.id)).join('\n');
+  const moreDocuments = items.length - 5;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -156,24 +159,24 @@ const detailPage = (title) => {
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
   li { border-top: 1px solid var(--color-border); padding-top: var(--space-3); }
   li:first-child { border-top: 0; padding-top: 0; }
-  .checklist { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
-  .checklist-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-sm); }
-  .checklist-item:first-child { border-top: 1px solid var(--color-border); padding-top: var(--space-3); }
-  .checklist-item strong { overflow-wrap: anywhere; }
-  .checklist-status, .document-status { display: inline-flex; align-items: center; border-radius: 999px; padding: 2px 10px; font-size: 0.8rem; font-weight: 650; white-space: nowrap; }
-  .checklist-status.received, .document-status.received { color: var(--color-success); background: var(--color-success-soft); }
-  .checklist-status.missing, .document-status.missing { color: var(--color-warning); background: var(--color-warning-soft); }
-  #upload-document-form { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--color-border); }
+  .section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }
+  .section-head h2 { margin: 0; }
+  .checklist-summary { color: var(--color-muted); font-size: var(--font-size-sm); font-weight: 600; }
+  .document-status { display: inline-flex; flex: none; align-items: center; border-radius: 999px; padding: 2px 10px; font-size: 0.8rem; font-weight: 650; white-space: nowrap; }
+  .document-status.received { color: var(--color-success); background: var(--color-success-soft); }
+  .document-status.missing { color: var(--color-warning); background: var(--color-warning-soft); }
+  #document-form { margin-bottom: var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-border); }
   .document-entry { overflow-wrap: anywhere; min-width: 0; }
-  .document-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+  .document-head { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+  .document-head strong { min-width: 0; overflow-wrap: anywhere; }
   .document-file { display: grid; gap: var(--space-1); margin-top: var(--space-2); color: var(--color-muted); }
   .document-filename { color: var(--color-text); font-weight: 600; overflow-wrap: anywhere; }
   .document-meta { font-size: var(--font-size-sm); overflow-wrap: anywhere; }
-  .document-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+  .document-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
   .document-actions form { display: block; }
   .document-entry time { display: block; margin-top: var(--space-1); color: var(--color-muted); font-size: var(--font-size-sm); }
   .document-meta time { display: inline; margin: 0; }
-  .receive-document { margin-top: var(--space-2); }
+  .row-error { color: var(--color-danger); font-size: var(--font-size-sm); }
   .activity-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1) var(--space-3); }
   time { color: var(--color-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
   .note { margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
@@ -183,7 +186,6 @@ const detailPage = (title) => {
     main { padding: var(--space-8) var(--space-6) 48px; }
     section { padding: var(--space-6); }
     form { grid-template-columns: 1fr 1fr auto; align-items: end; }
-    #add-document-form { grid-template-columns: 1fr auto; }
     .error { grid-column: 1 / -1; }
   }
 </style>
@@ -204,27 +206,21 @@ const detailPage = (title) => {
       <p class="error" id="error" role="status"></p>
     </form>
   </section>
-  <section id="document-checklist">
-    <h2>Document checklist</h2>
-    <p class="section-note">Order package, search package, commitment, and closing. Upload a file to mark an item received.</p>
-    <ul class="checklist" id="checklist-list">${checklist.map(checklistRow).join('\n')}</ul>
-    <form id="upload-document-form" enctype="multipart/form-data">
+  <section id="documents">
+    <div class="section-head">
+      <h2>Document checklist</h2>
+      <span class="checklist-summary">${receivedRequired} of ${checklist.length} required received</span>
+    </div>
+    <p class="section-note">Upload a PDF, PNG, JPG or JPEG up to 10 MB, or leave the file blank to add a missing document. A matching checklist item becomes received.</p>
+    <form id="document-form" enctype="multipart/form-data">
       <label>Document name<input name="documentName" list="checklist-names" placeholder="Order package"></label>
       <datalist id="checklist-names">${defaultDocumentChecklist.map((name) => `<option value="${escape(name)}"></option>`).join('')}</datalist>
-      <label>File<input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg" required></label>
-      <button type="submit">Upload document</button>
-      <p class="error" id="upload-error" role="status" aria-live="polite"></p>
-    </form>
-  </section>
-  <section id="documents">
-    <h2>Documents</h2>
-    <form id="add-document-form">
-      <label>Document name<input name="name" placeholder="Warranty deed" required></label>
+      <label>File<input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg"></label>
       <button type="submit">Add document</button>
-      <p class="error" id="document-error" role="status"></p>
+      <p class="error" id="document-error" role="status" aria-live="polite"></p>
     </form>
-    ${documents.length ? `<ul class="documents" id="documents-list">${documentRows}</ul>${moreDocuments > 0 ? `<template id="more-documents">${moreDocumentRows}</template>
-    <button type="button" class="text-button" id="toggle-documents" aria-expanded="false">Show ${moreDocuments} more</button>` : ''}` : '<p class="empty">No documents yet.</p>'}
+    <ul class="documents" id="documents-list">${documentRows}</ul>${moreDocuments > 0 ? `<template id="more-documents">${moreDocumentRows}</template>
+    <button type="button" class="text-button" id="toggle-documents" aria-expanded="false">Show ${moreDocuments} more</button>` : ''}
   </section>
   <section>
     <h2>Details</h2>
@@ -257,31 +253,37 @@ const detailPage = (title) => {
     const body = await response.json().catch(() => ({}));
     error.textContent = body.error ?? 'Choose a listed status and save again.';
   });
-  const documentForm = document.getElementById('add-document-form');
+  const documentForm = document.getElementById('document-form');
   const documentError = document.getElementById('document-error');
+  const fileInput = documentForm.elements.file;
+  const documentNameInput = documentForm.elements.documentName;
+  const documentButton = documentForm.querySelector('button[type="submit"]');
+  const syncDocumentButton = () => { documentButton.textContent = fileInput.files.length ? 'Upload document' : 'Add document'; };
+  fileInput.addEventListener('change', syncDocumentButton);
+  syncDocumentButton();
   documentForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     documentError.textContent = '';
-    const data = Object.fromEntries(new FormData(documentForm));
-    const response = await fetch('/api/titles/${escape(title.id)}/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
+    const name = documentNameInput.value.trim();
+    const hasFile = fileInput.files.length > 0;
+    if (!name && !hasFile) { documentError.textContent = 'Add a document name or choose a file.'; return; }
+    documentButton.disabled = true;
+    documentButton.textContent = hasFile ? 'Uploading…' : 'Adding…';
+    const response = hasFile
+      ? await fetch('/api/titles/${escape(title.id)}/documents/upload', { method: 'POST', body: new FormData(documentForm) })
+      : await fetch('/api/titles/${escape(title.id)}/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
     if (response.ok) { location.reload(); return; }
     const body = await response.json().catch(() => ({}));
-    documentError.textContent = body.error ?? 'Add a document name and try again.';
+    documentError.textContent = body.error ?? 'Save the document and try again.';
+    documentButton.disabled = false;
+    syncDocumentButton();
   });
-  const uploadForm = document.getElementById('upload-document-form');
-  const uploadError = document.getElementById('upload-error');
-  uploadForm.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    uploadError.textContent = '';
-    const button = uploadForm.querySelector('button[type="submit"]');
-    button.disabled = true;
-    button.textContent = 'Uploading…';
-    const response = await fetch('/api/titles/${escape(title.id)}/documents/upload', { method: 'POST', body: new FormData(uploadForm) });
-    if (response.ok) { location.reload(); return; }
-    const body = await response.json().catch(() => ({}));
-    uploadError.textContent = body.error ?? 'Choose a file and try the upload again.';
-    button.disabled = false;
-    button.textContent = 'Upload document';
+  document.addEventListener('click', (event) => {
+    const choose = event.target.closest('button.upload-document');
+    if (!choose) return;
+    documentNameInput.value = choose.dataset.documentName;
+    documentForm.scrollIntoView({ block: 'nearest' });
+    fileInput.focus();
   });
   document.addEventListener('submit', async (event) => {
     const received = event.target.closest('form.receive-document');
@@ -294,10 +296,12 @@ const detailPage = (title) => {
     const deleted = event.target.closest('form.delete-document');
     if (!deleted) return;
     event.preventDefault();
+    const rowError = deleted.querySelector('.row-error');
+    if (rowError) rowError.textContent = '';
     const response = await fetch('/api/titles/${escape(title.id)}/documents/' + deleted.dataset.index, { method: 'DELETE' });
     if (response.ok) { location.reload(); return; }
     const body = await response.json().catch(() => ({}));
-    uploadError.textContent = body.error ?? 'The file was not deleted. Try again.';
+    if (rowError) rowError.textContent = body.error ?? 'The file was not deleted. Try again.';
   });
   const documentsList = document.getElementById('documents-list');
   const moreDocuments = document.getElementById('more-documents');
@@ -603,7 +607,12 @@ const server = createServer(async (request, response) => {
   if (request.method === 'GET' && documents) {
     const title = store.get(documents[1]);
     return title
-      ? sendJson(response, 200, { documents: title.documents ?? [], checklist: buildDocumentChecklist(title) })
+      ? sendJson(response, 200, {
+        documents: title.documents ?? [],
+        checklist: buildDocumentChecklist(title),
+        items: listDocumentItems(title),
+        missing: missingDocumentCount(title),
+      })
       : sendJson(response, 404, { error: 'No title order with that id.' });
   }
   if (request.method === 'POST' && documents) {

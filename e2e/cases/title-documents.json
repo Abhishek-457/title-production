@@ -1,7 +1,7 @@
 {
   "id": "title-documents",
   "title": "Order documents are checked, uploaded, previewed, downloaded and deleted",
-  "description": "The real order API and page show the four-item document checklist, reject unsupported and oversized uploads, persist files, serve preview and download responses, delete files, record activity, and capture the document section at 390 and 1280 px without horizontal scroll.",
+  "description": "The real order API and page show one authoritative document checklist with required and added items, reject unsupported and oversized uploads, persist files, serve preview and download responses, delete files, record activity, keep the worklist missing count in step, and capture the document section at 390 and 1280 px without horizontal scroll.",
   "tags": ["ui"],
   "target": "any",
   "required": false,
@@ -15,7 +15,7 @@
       "body": { "property": "28 Document Way {{run}}", "county": "Travis", "transactionType": "purchase" },
       "status": 201,
       "expect": [{ "path": "title.status", "equals": "open" }],
-      "save": { "id": "title.id" }
+      "save": { "id": "title.id", "fileNumber": "title.fileNumber" }
     },
     {
       "kind": "http",
@@ -25,6 +25,7 @@
       "status": 200,
       "expect": [
         { "path": "documents", "equals": [] },
+        { "path": "missing", "equals": 4 },
         { "path": "checklist.0.name", "equals": "Order package" },
         { "path": "checklist.0.status", "equals": "missing" },
         { "path": "checklist.1.name", "equals": "Search package" },
@@ -32,8 +33,15 @@
         { "path": "checklist.2.name", "equals": "Commitment" },
         { "path": "checklist.2.status", "equals": "missing" },
         { "path": "checklist.3.name", "equals": "Closing" },
-        { "path": "checklist.3.status", "equals": "missing" }
+        { "path": "checklist.3.status", "equals": "missing" },
+        { "path": "items", "includes": { "name": "Closing", "status": "missing", "required": true, "index": null } }
       ]
+    },
+    {
+      "kind": "command",
+      "name": "the worklist shows the same four missing documents as the checklist",
+      "run": "node -e 'const base = process.env.TARGET_URL; Promise.all([fetch(new URL(\"/\", base)), fetch(new URL(\"/api/titles/{{id}}/documents\", base))]).then(async ([page, api]) => { const html = await page.text(); const { missing } = await api.json(); const row = html.split(\"</li>\").find((part) => part.includes(\"{{fileNumber}}\") && part.includes(\"28 Document Way {{run}}\")); if (!page.ok || missing !== 4 || !row || !row.includes(\"4 missing documents\")) process.exit(1); })'",
+      "timeoutSeconds": 30
     },
     {
       "kind": "command",
@@ -56,6 +64,7 @@
       "path": "/api/titles/{{id}}/documents",
       "status": 200,
       "expect": [
+        { "path": "missing", "equals": 2 },
         { "path": "documents", "includes": { "name": "Order package", "status": "received", "file": { "name": "order-package.pdf", "type": "application/pdf" } } },
         { "path": "documents", "includes": { "name": "Search package", "status": "received", "file": { "name": "search-package.png", "type": "image/png" } } },
         { "path": "documents", "includes": { "name": "Commitment", "status": "missing" } },
@@ -66,7 +75,9 @@
         { "path": "checklist.2.name", "equals": "Commitment" },
         { "path": "checklist.2.status", "equals": "missing" },
         { "path": "checklist.3.name", "equals": "Closing" },
-        { "path": "checklist.3.status", "equals": "missing" }
+        { "path": "checklist.3.status", "equals": "missing" },
+        { "path": "items", "includes": { "name": "Order package", "status": "received", "required": true, "index": 0 } },
+        { "path": "items", "includes": { "name": "Commitment", "status": "missing", "required": true, "index": 2 } }
       ]
     },
     {
@@ -78,7 +89,7 @@
     },
     {
       "kind": "command",
-      "name": "the order page shows the checklist, file details, preview, download and delete controls",
+      "name": "the order page shows one checklist with file details, preview, download and delete controls",
       "run": "node scripts/title-documents-e2e.mjs page {{id}}",
       "serial": true,
       "timeoutSeconds": 60
@@ -99,7 +110,7 @@
     },
     {
       "kind": "command",
-      "name": "the order page uploads, downloads and deletes a file with received and missing states",
+      "name": "the order page adds a document and uploads, downloads and deletes a file with received and missing states",
       "run": "node scripts/title-documents-e2e.mjs interact {{id}} 390",
       "serial": true,
       "timeoutSeconds": 120
@@ -114,6 +125,19 @@
         { "path": "title.activity", "includes": { "type": "document-upload" } },
         { "path": "title.activity", "includes": { "type": "document-delete" } },
         { "path": "title.documents", "includes": { "name": "Closing", "status": "missing" } }
+      ]
+    },
+    {
+      "kind": "http",
+      "name": "the final checklist lists required and added documents once with a matching missing count",
+      "method": "GET",
+      "path": "/api/titles/{{id}}/documents",
+      "status": 200,
+      "expect": [
+        { "path": "missing", "equals": 3 },
+        { "path": "items", "includes": { "name": "Order package", "status": "received", "required": true } },
+        { "path": "items", "includes": { "name": "Closing", "status": "missing", "required": true } },
+        { "path": "items", "includes": { "name": "Warranty deed", "status": "missing", "required": false } }
       ]
     }
   ]

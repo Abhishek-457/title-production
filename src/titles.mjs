@@ -26,6 +26,42 @@ export const buildDocumentChecklist = (title) => defaultDocumentChecklist.map((n
   return { name, status: match?.status === 'received' ? 'received' : 'missing' };
 });
 
+const checklistIndex = (documents, name) => documents.findIndex((document) => (
+  typeof document?.name === 'string' && normalize(document.name) === normalize(name)
+));
+
+export const listDocumentItems = (title) => {
+  const documents = title?.documents ?? [];
+  const required = defaultDocumentChecklist.map((name) => {
+    const index = checklistIndex(documents, name);
+    const document = index >= 0 ? documents[index] : null;
+    return {
+      name,
+      status: document?.status === 'received' ? 'received' : 'missing',
+      receivedAt: document?.receivedAt ?? null,
+      file: document?.file ?? null,
+      index: index >= 0 ? index : null,
+      required: true,
+    };
+  });
+  const extras = documents
+    .map((document, index) => ({ document, index }))
+    .filter(({ document }) => !defaultDocumentChecklist.some((name) => (
+      typeof document?.name === 'string' && normalize(document.name) === normalize(name)
+    )))
+    .map(({ document, index }) => ({
+      name: document.name,
+      status: document.status === 'received' ? 'received' : 'missing',
+      receivedAt: document.receivedAt ?? null,
+      file: document.file ?? null,
+      index,
+      required: false,
+    }));
+  return [...required, ...extras];
+};
+
+export const missingDocumentCount = (title) => listDocumentItems(title).filter((item) => item.status === 'missing').length;
+
 const amountField = (value, label) => {
   if (value === undefined || value === null || (typeof value === 'string' && value.trim() === '')) return { value: null };
   if (typeof value !== 'number' && typeof value !== 'string') return { error: `${label} must be a number of 0 or more.` };
