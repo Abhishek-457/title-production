@@ -119,9 +119,14 @@ try {
       await page.getByRole('heading', { name: 'Review extracted fields' }).waitFor();
       const panel = page.locator('.extraction-panel');
       await panel.waitFor();
-      assert.equal(await panel.locator('.extraction-field').count(), 10, `all extracted fields show at ${width}px`);
+      assert.equal(await panel.locator('.extraction-field').count(), 5, `the review list starts capped at ${width}px`);
+      await panel.getByRole('button', { name: 'Show 5 more' }).click();
+      assert.equal(await panel.locator('.extraction-field').count(), 10, `the review list expands at ${width}px`);
+      await panel.getByRole('button', { name: 'Show fewer' }).click();
+      assert.equal(await panel.locator('.extraction-field').count(), 5, `the review list collapses at ${width}px`);
+      await panel.getByRole('button', { name: 'Show 5 more' }).click();
       assert.equal(await page.locator('h1').count(), 1, 'one h1');
-      assert.ok((await panel.innerText()).includes('Property address: 456 Oak Ave'));
+      assert.ok((await panel.locator('.extraction-field[data-field="buyer"] .citation').innerText()).includes('Buyer: Maya Chen'));
       assert.ok((await panel.innerText()).includes('98%'));
       assert.ok((await panel.innerText()).includes('p. 1'));
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -141,15 +146,30 @@ try {
         const rejection = afterReject.activity.find((entry) => entry.action === 'rejection');
         assert.equal(rejection.documentId, 'D-1');
         assert.equal(rejection.model, 'title-extraction-test');
+        await page.locator('#activity').getByText('Rejected Seller from Lender package with title-extraction-test.', { exact: true }).waitFor();
         await page.reload({ waitUntil: 'networkidle' });
+        await panel.getByRole('button', { name: 'Show 5 more' }).click();
         await panel.locator('.extraction-field[data-field="seller"]').getByText('Rejected').waitFor();
 
         const property = panel.locator('.extraction-field[data-field="property"]');
         await property.getByRole('button', { name: 'Accept' }).click();
         await property.getByText('Accepted').waitFor();
         await page.getByText('Added Property address to the order.').waitFor();
+        assert.equal(await property.locator('.field-value').count(), 0, 'accepted property value leaves the review row');
+        assert.equal(await property.locator('.citation').count(), 0, 'accepted property citation is collapsed');
+        assert.equal(await page.getByText('456 Oak Ave', { exact: true }).count(), 1, 'accepted property appears once');
+        await page.locator('#activity').getByText('Accepted Property address from Lender package with title-extraction-test.', { exact: true }).waitFor();
+
+        const county = panel.locator('.extraction-field[data-field="county"]');
+        await county.getByRole('button', { name: 'Accept' }).click();
+        await county.getByText('Accepted').waitFor();
+        await page.getByText('Added County to the order.').waitFor();
+        assert.equal(await county.locator('.field-value').count(), 0, 'accepted county value leaves the review row');
+        assert.equal(await page.getByText('Travis County', { exact: true }).count(), 1, 'accepted county appears once');
+        await page.locator('#activity').getByText('Accepted County from Lender package with title-extraction-test.', { exact: true }).waitFor();
         const afterAccept = await getTitle(id);
         assert.equal(afterAccept.property, '456 Oak Ave');
+        assert.equal(afterAccept.county, 'Travis');
         assert.equal(afterAccept.seller, null);
         assert.equal(afterAccept.buyer, null);
         assert.equal(afterAccept.loanAmount, null);
@@ -158,6 +178,8 @@ try {
         const loanAmount = panel.locator('.extraction-field[data-field="loanAmount"]');
         await loanAmount.getByRole('button', { name: 'Accept' }).click();
         await loanAmount.getByText('Accepted').waitFor();
+        assert.equal(await loanAmount.locator('.field-value').count(), 0, 'accepted amount leaves the review row');
+        await page.locator('#activity').getByText('Accepted Loan amount from Lender package with title-extraction-test.', { exact: true }).waitFor();
         const afterAccept = await getTitle(id);
         assert.equal(afterAccept.loanAmount, 420000);
         assert.equal(afterAccept.property, '456 Oak Ave');
@@ -170,7 +192,7 @@ try {
 
   const afterReview = await getTitle(id);
   const acceptances = afterReview.activity.filter((entry) => entry.action === 'acceptance');
-  assert.equal(acceptances.length, 2);
+  assert.equal(acceptances.length, 3);
   assert.ok(acceptances.every((entry) => entry.documentId === 'D-1' && entry.model === 'title-extraction-test'));
   assert.equal(afterReview.activity.filter((entry) => entry.action === 'rejection').length, 1);
 

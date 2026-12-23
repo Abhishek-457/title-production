@@ -62,8 +62,10 @@ const extractionFieldRow = (field, index) => {
   return `<li class="extraction-field" data-field="${escape(field.field)}">
       <div class="field-main">
         <span class="field-label">${escape(label)}</span>
-        <strong class="field-value">${escape(field.value)}</strong>
-        <blockquote class="citation">“${escape(field.citation?.snippet ?? '')}”${page}</blockquote>
+        ${accepted
+          ? '<span class="meta">Added to the order.</span>'
+          : `<strong class="field-value">${escape(field.value)}</strong>
+        <blockquote class="citation">“${escape(field.citation?.snippet ?? '')}”${page}</blockquote>`}
       </div>
       <div class="field-side">
         <span class="confidence" title="Confidence">${confidenceLabel(field.confidence)}</span>
@@ -78,14 +80,18 @@ const extractionFieldRow = (field, index) => {
 const extractionPanel = (document, index) => {
   const extraction = document.extraction;
   if (!extraction) return '';
-  const rows = (extraction.fields ?? []).map((field) => extractionFieldRow(field, index)).join('\n');
+  const fields = extraction.fields ?? [];
+  const rows = fields.slice(0, 5).map((field) => extractionFieldRow(field, index)).join('\n');
+  const moreRows = fields.slice(5).map((field) => extractionFieldRow(field, index)).join('\n');
+  const more = fields.length - 5;
   return `<div class="extraction-panel" data-index="${index}">
       <div class="extraction-head">
         <h3>Review extracted fields</h3>
         <span class="badge model">${escape(extraction.model)}</span>
       </div>
       <p class="meta">Check each value against the source, then accept what belongs on the order.</p>
-      ${rows ? `<ul class="extraction-fields">${rows}</ul>` : '<p class="empty">No order fields found in this document.</p>'}
+      ${rows ? `<ul class="extraction-fields">${rows}</ul>${more > 0 ? `<template class="more-extraction-fields">${moreRows}</template>
+      <button type="button" class="text-button toggle-extraction" aria-expanded="false">Show ${more} more</button>` : ''}` : '<p class="empty">No order fields found in this document.</p>'}
     </div>`;
 };
 
@@ -219,7 +225,7 @@ const detailPage = (title) => {
       ${detailRow('Closing date', title.closingDate, 'closingDate')}
     </dl>
   </section>
-  <section>
+  <section id="activity">
     <h2>Activity</h2>
     ${activity.length ? `<ul class="activity" id="activity-list">${rows}</ul>${more > 0 ? `<template id="more-activity">${moreRows}</template>
     <button type="button" class="text-button" id="toggle-activity" aria-expanded="false">Show ${more} more</button>` : ''}` : '<p class="empty">No activity yet.</p>'}
@@ -262,6 +268,66 @@ const detailPage = (title) => {
     for (const [name, text] of Object.entries(values)) {
       const element = document.querySelector('[data-detail="' + name + '"]');
       if (element) element.textContent = text;
+    }
+  };
+  const renderActivity = (activity) => {
+    const section = document.getElementById('activity');
+    if (!section) return;
+    const expanded = section.querySelector('#toggle-activity')?.getAttribute('aria-expanded') === 'true';
+    const entries = (activity ?? []).slice().reverse();
+    const makeRow = (entry) => {
+      const item = document.createElement('li');
+      item.className = 'activity-entry';
+      const meta = document.createElement('div');
+      meta.className = 'activity-meta';
+      const heading = document.createElement('strong');
+      heading.textContent = entry.action === 'extraction'
+        ? 'AI extraction'
+        : entry.action === 'acceptance'
+          ? 'Fields accepted'
+          : entry.action === 'rejection'
+            ? 'Fields rejected'
+            : entry.status ? entry.status.charAt(0).toUpperCase() + entry.status.slice(1) : '';
+      const time = document.createElement('time');
+      time.dateTime = entry.at ?? '';
+      time.textContent = entry.at ?? '';
+      meta.append(heading, time);
+      item.append(meta);
+      if (entry.note) {
+        const note = document.createElement('p');
+        note.className = 'note';
+        note.textContent = entry.note;
+        item.append(note);
+      }
+      return item;
+    };
+    section.replaceChildren();
+    const heading = document.createElement('h2');
+    heading.textContent = 'Activity';
+    section.append(heading);
+    if (!entries.length) {
+      const empty = document.createElement('p');
+      empty.className = 'empty';
+      empty.textContent = 'No activity yet.';
+      section.append(empty);
+      return;
+    }
+    const list = document.createElement('ul');
+    list.className = 'activity';
+    list.id = 'activity-list';
+    for (const entry of (expanded ? entries : entries.slice(0, 5))) list.append(makeRow(entry));
+    section.append(list);
+    if (entries.length > 5) {
+      const more = document.createElement('template');
+      more.id = 'more-activity';
+      for (const entry of entries.slice(5)) more.content.append(makeRow(entry));
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'text-button';
+      toggle.id = 'toggle-activity';
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.textContent = expanded ? 'Show fewer' : 'Show ' + (entries.length - 5) + ' more';
+      section.append(more, toggle);
     }
   };
   documentForm.addEventListener('submit', async (event) => {
@@ -311,6 +377,45 @@ const detailPage = (title) => {
     showExtractionStatus(body.error ?? 'AI extraction failed. Try again, or ask an administrator to check the model connection.', true);
   });
   document.addEventListener('click', async (event) => {
+    const extractionToggle = event.target.closest('button.toggle-extraction');
+    if (extractionToggle) {
+      const panel = extractionToggle.closest('.extraction-panel');
+      const list = panel?.querySelector('.extraction-fields');
+      const more = panel?.querySelector('.more-extraction-fields');
+      if (!list || !more) return;
+      if (extractionToggle.getAttribute('aria-expanded') === 'true') {
+        const hidden = [];
+        while (list.children.length > 5) {
+          hidden.unshift(list.lastElementChild);
+          list.lastElementChild.remove();
+        }
+        more.content.replaceChildren(...hidden);
+        extractionToggle.textContent = 'Show ' + hidden.length + ' more';
+        extractionToggle.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      list.append(more.content.cloneNode(true));
+      more.content.replaceChildren();
+      extractionToggle.textContent = 'Show fewer';
+      extractionToggle.setAttribute('aria-expanded', 'true');
+      return;
+    }
+    const activityToggle = event.target.closest('#toggle-activity');
+    if (activityToggle) {
+      const list = document.getElementById('activity-list');
+      const more = document.getElementById('more-activity');
+      if (!list || !more) return;
+      if (activityToggle.getAttribute('aria-expanded') === 'true') {
+        while (list.children.length > 5) list.lastElementChild.remove();
+        activityToggle.textContent = 'Show ' + more.content.children.length + ' more';
+        activityToggle.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      list.append(more.content.cloneNode(true));
+      activityToggle.textContent = 'Show fewer';
+      activityToggle.setAttribute('aria-expanded', 'true');
+      return;
+    }
     const reject = event.target.closest('button.reject-field');
     if (reject) {
       const row = reject.closest('.extraction-field');
@@ -335,6 +440,7 @@ const detailPage = (title) => {
       badge.className = 'badge rejected';
       badge.textContent = 'Rejected';
       row?.querySelector('.field-side')?.append(badge);
+      renderActivity(body.title.activity);
       showExtractionStatus('Rejected ' + label + '. The order is unchanged.');
       return;
     }
@@ -359,11 +465,18 @@ const detailPage = (title) => {
       return;
     }
     for (const button of row?.querySelectorAll('button') ?? []) button.hidden = true;
+    row?.querySelector('.field-value')?.remove();
+    row?.querySelector('.citation')?.remove();
+    const added = document.createElement('span');
+    added.className = 'meta';
+    added.textContent = 'Added to the order.';
+    row?.querySelector('.field-main')?.append(added);
     const badge = document.createElement('span');
     badge.className = 'badge accepted';
     badge.textContent = 'Accepted';
     row?.querySelector('.field-side')?.append(badge);
     updateDetails(body.title);
+    renderActivity(body.title.activity);
     showExtractionStatus('Added ' + label + ' to the order.');
   });
   const documentsList = document.getElementById('documents-list');
@@ -380,22 +493,6 @@ const detailPage = (title) => {
       documentsList.append(moreDocuments.content.cloneNode(true));
       toggleDocuments.textContent = 'Show fewer';
       toggleDocuments.setAttribute('aria-expanded', 'true');
-    });
-  }
-  const activityList = document.getElementById('activity-list');
-  const moreActivity = document.getElementById('more-activity');
-  const toggleActivity = document.getElementById('toggle-activity');
-  if (toggleActivity) {
-    toggleActivity.addEventListener('click', () => {
-      if (toggleActivity.getAttribute('aria-expanded') === 'true') {
-        while (activityList.children.length > 5) activityList.lastElementChild.remove();
-        toggleActivity.textContent = 'Show ' + moreActivity.content.children.length + ' more';
-        toggleActivity.setAttribute('aria-expanded', 'false');
-        return;
-      }
-      activityList.append(moreActivity.content.cloneNode(true));
-      toggleActivity.textContent = 'Show fewer';
-      toggleActivity.setAttribute('aria-expanded', 'true');
     });
   }
 </script>
