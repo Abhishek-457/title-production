@@ -30,7 +30,7 @@
       "url": "/",
       "traps": [
         "Title orders are saved in data/titles.json and survive a restart.",
-        "The worklist lists each order with its file number, property and status."
+        "The worklist lists each order with its file number, property and status; over five orders it shows five and a count that expands."
       ]
     },
     {

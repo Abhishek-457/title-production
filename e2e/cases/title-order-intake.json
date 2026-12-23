@@ -119,8 +119,14 @@
     },
     {
       "kind": "command",
-      "name": "the worklist lists both orders with their file numbers, properties and open status",
-      "run": "node -e 'fetch(process.env.TARGET_URL).then(async (r) => { const html = await r.text(); const rows = html.split(\"</li>\"); const has = (file, property) => rows.some((part) => part.includes(file) && part.includes(property) && part.includes(\"Open\")); const fields = [\"property\", \"county\", \"transactionType\", \"buyer\", \"seller\", \"lender\", \"loanAmount\", \"salesPrice\", \"closingDate\"]; if (!r.ok || \"{{fileNumber}}\" === \"{{secondFileNumber}}\" || !has(\"{{fileNumber}}\", \"456 Oak Ave\") || !has(\"{{secondFileNumber}}\", \"789 Pine Rd\") || !fields.every((name) => html.includes(`name=\"${name}\"`))) process.exit(1); })'",
+      "name": "the worklist lists both orders with their file numbers, properties, transaction types and open status",
+      "run": "node -e 'fetch(process.env.TARGET_URL).then(async (r) => { const html = await r.text(); const rows = html.split(\"</li>\"); const has = (file, property, type) => rows.some((part) => part.includes(file) && part.includes(property) && part.includes(type) && part.includes(\"Open\")); const fields = [\"property\", \"county\", \"transactionType\", \"buyer\", \"seller\", \"lender\", \"loanAmount\", \"salesPrice\", \"closingDate\"]; if (!r.ok || \"{{fileNumber}}\" === \"{{secondFileNumber}}\" || !has(\"{{fileNumber}}\", \"456 Oak Ave\", \"Purchase\") || !has(\"{{secondFileNumber}}\", \"789 Pine Rd\", \"Refinance\") || !fields.every((name) => html.includes(`name=\"${name}\"`))) process.exit(1); })'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "the worklist caps a list over five rows at five with a count that expands",
+      "run": "node -e 'const base = process.env.TARGET_URL; (async () => { const list = async () => (await (await fetch(base + \"api/titles\")).json()).titles; let titles = await list(); while (titles.length < 6) { const r = await fetch(base + \"api/titles\", { method: \"POST\", headers: { \"content-type\": \"application/json\" }, body: JSON.stringify({ property: `Extra ${titles.length + 1}`, county: \"Travis\", transactionType: \"purchase\" }) }); if (!r.ok) process.exit(1); titles = await list(); } const html = await (await fetch(base)).text(); const shown = /<ul class=\"orders\" id=\"orders-list\">([\\s\\S]*?)<\\/ul>/.exec(html); const hidden = /<template id=\"more-orders\">([\\s\\S]*?)<\\/template>/.exec(html); const rows = (part) => (part.match(/<li class=\"order\">/g) || []).length; const rest = titles.length - 5; if (!shown || !hidden || rows(shown[1]) !== 5 || rows(hidden[1]) !== rest || !html.includes(`Show ${rest} more`)) process.exit(1); })()'",
       "timeoutSeconds": 30
     }
   ]

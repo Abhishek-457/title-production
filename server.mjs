@@ -23,11 +23,13 @@ const escape = (value) => String(value).replace(/[&<>"']/g, (character) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]
 ));
 
+const transactionLabel = (type) => (type ? `${type.charAt(0).toUpperCase()}${type.slice(1)}` : '');
+
 const orderRow = (title) => `<li class="order">
   <div class="order-main">
     <span class="file-number">${escape(title.fileNumber ?? '')}</span>
     <strong>${escape(title.property)}</strong>
-    <span class="meta">${escape(title.county)} County${title.transactionType ? ` · ${escape(title.transactionType)}` : ''}</span>
+    <span class="meta">${escape(title.county)} County${title.transactionType ? ` · ${escape(transactionLabel(title.transactionType))}` : ''}</span>
   </div>
   ${title.status === 'open'
     ? `<div class="order-side"><span class="status open">Open</span><form class="complete" data-id="${escape(title.id)}"><button type="submit">Mark complete</button></form></div>`
@@ -38,7 +40,9 @@ const homePage = () => {
   const titles = store.list();
   const open = titles.filter((title) => title.status === 'open').length;
   const complete = titles.length - open;
-  const rows = titles.map(orderRow).join('\n');
+  const rows = titles.slice(0, 5).map(orderRow).join('\n');
+  const moreRows = titles.slice(5).map(orderRow).join('\n');
+  const more = titles.length - 5;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -61,6 +65,7 @@ const homePage = () => {
   label { display: grid; gap: 4px; font-size: .85rem; color: #4a5160; min-width: 0; }
   input, select { font: inherit; padding: 8px 10px; border: 1px solid #c6ccd6; border-radius: 6px; width: 100%; min-width: 0; background: #fff; color: inherit; }
   button { font: inherit; padding: 8px 12px; border: 0; border-radius: 6px; background: #1f5eff; color: #fff; cursor: pointer; }
+  button.text-button { background: none; color: #1f5eff; padding: 8px 0; }
   form.add button { width: 100%; }
   ul.orders { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
   li.order { display: flex; flex-wrap: wrap; gap: 8px 12px; justify-content: space-between; align-items: center; border: 1px solid #e6e9ef; border-radius: 8px; padding: 10px 12px; }
@@ -112,7 +117,8 @@ const homePage = () => {
   </section>
   <section>
     <h2>Title orders</h2>
-    ${rows ? `<ul class="orders">${rows}</ul>` : '<p class="empty">No title orders yet.</p>'}
+    ${rows ? `<ul class="orders" id="orders-list">${rows}</ul>${more > 0 ? `<template id="more-orders">${moreRows}</template>
+    <button type="button" class="text-button" id="toggle-orders" aria-expanded="false">Show ${more} more</button>` : ''}` : '<p class="empty">No title orders yet.</p>'}
   </section>
 </main>
 <script>
@@ -127,13 +133,29 @@ const homePage = () => {
     const body = await response.json().catch(() => ({}));
     error.textContent = body.error ?? 'Check the order details, then add the order again.';
   });
-  for (const complete of document.querySelectorAll('form.complete')) {
-    complete.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      await fetch('/api/titles/' + encodeURIComponent(complete.dataset.id) + '/complete', { method: 'POST' });
-      location.reload();
+  const list = document.getElementById('orders-list');
+  const moreOrders = document.getElementById('more-orders');
+  const toggleOrders = document.getElementById('toggle-orders');
+  if (toggleOrders) {
+    toggleOrders.addEventListener('click', () => {
+      if (toggleOrders.getAttribute('aria-expanded') === 'true') {
+        while (list.children.length > 5) list.lastElementChild.remove();
+        toggleOrders.textContent = 'Show ' + moreOrders.content.children.length + ' more';
+        toggleOrders.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      list.append(moreOrders.content.cloneNode(true));
+      toggleOrders.textContent = 'Show fewer';
+      toggleOrders.setAttribute('aria-expanded', 'true');
     });
   }
+  document.addEventListener('submit', async (event) => {
+    const complete = event.target.closest('form.complete');
+    if (!complete) return;
+    event.preventDefault();
+    await fetch('/api/titles/' + encodeURIComponent(complete.dataset.id) + '/complete', { method: 'POST' });
+    location.reload();
+  });
 </script>
 </body>
 </html>`;
