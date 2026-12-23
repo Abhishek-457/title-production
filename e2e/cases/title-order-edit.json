@@ -135,14 +135,78 @@
       "timeoutSeconds": 30
     },
     {
-      "kind": "command",
-      "name": "saving the edit form appends one timed entry and preserves prior activity",
-      "run": "node -e '(async () => { const apiUrl = new URL(\"/api/titles/{{id}}\", process.env.TARGET_URL); const before = await fetch(apiUrl).then((r) => r.json()).then((body) => body.title); const page = await fetch(new URL(\"/titles/{{id}}\", process.env.TARGET_URL)).then((r) => r.text()); if (!page.includes(\"<form id=\\\"edit-form\\\">\")) process.exit(1); const details = { property: \"901 Cedar Ave\", county: \"Hays\", transactionType: \"purchase\", buyer: \"Morgan Lee\", seller: \"Casey Brown\", lender: \"Third Bank\", loanAmount: \"390000\", salesPrice: \"625000\", closingDate: \"2027-03-15\" }; const response = await fetch(apiUrl, { method: \"POST\", headers: { \"content-type\": \"application/json\" }, body: JSON.stringify(details) }); const after = await fetch(apiUrl).then((r) => r.json()).then((body) => body.title); const last = after.activity.at(-1); if (!response.ok || after.id !== before.id || after.fileNumber !== before.fileNumber || after.status !== before.status || after.activity.length !== before.activity.length + 1 || JSON.stringify(after.activity.slice(0, before.activity.length)) !== JSON.stringify(before.activity) || last.status !== \"edit\" || last.note !== \"Order details edited.\" || Number.isNaN(Date.parse(last.at))) process.exit(1); })().catch(() => process.exit(1))'",
-      "timeoutSeconds": 30
+      "kind": "browser",
+      "name": "open the existing order in a browser",
+      "action": "open",
+      "path": "/titles/{{id}}"
+    },
+    {
+      "kind": "browser",
+      "action": "fill",
+      "label": "Property",
+      "value": "901 Cedar Ave"
+    },
+    {
+      "kind": "browser",
+      "action": "fill",
+      "label": "County",
+      "value": "Hays"
+    },
+    {
+      "kind": "browser",
+      "action": "fill",
+      "label": "Buyer",
+      "value": "Morgan Lee"
+    },
+    {
+      "kind": "browser",
+      "action": "fill",
+      "label": "Seller",
+      "value": "Casey Brown"
+    },
+    {
+      "kind": "browser",
+      "action": "fill",
+      "label": "Lender",
+      "value": "Third Bank"
+    },
+    {
+      "kind": "browser",
+      "action": "fill",
+      "label": "Loan amount",
+      "value": "390000"
+    },
+    {
+      "kind": "browser",
+      "action": "fill",
+      "label": "Sales price",
+      "value": "625000"
+    },
+    {
+      "kind": "browser",
+      "action": "fill",
+      "label": "Closing date",
+      "value": "2027-03-15"
+    },
+    {
+      "kind": "browser",
+      "name": "save the edited order through the page",
+      "action": "click",
+      "role": "button",
+      "text": "Save details",
+      "exact": true
+    },
+    {
+      "kind": "browser",
+      "name": "the saved page shows the updated property",
+      "action": "expectText",
+      "role": "heading",
+      "text": "901 Cedar Ave",
+      "exact": true
     },
     {
       "kind": "http",
-      "name": "the form save reads back every updated detail",
+      "name": "the browser save persists every updated detail and one new timed activity entry",
       "method": "GET",
       "path": "/api/titles/{{id}}",
       "status": 200,
@@ -152,27 +216,63 @@
         { "path": "title.status", "equals": "search" },
         { "path": "title.property", "equals": "901 Cedar Ave" },
         { "path": "title.county", "equals": "Hays" },
-        { "path": "title.transactionType", "equals": "purchase" },
+        { "path": "title.transactionType", "equals": "refinance" },
         { "path": "title.buyer", "equals": "Morgan Lee" },
         { "path": "title.seller", "equals": "Casey Brown" },
         { "path": "title.lender", "equals": "Third Bank" },
         { "path": "title.loanNumber", "equals": "LN-100" },
         { "path": "title.loanAmount", "equals": 390000 },
         { "path": "title.salesPrice", "equals": 625000 },
-        { "path": "title.closingDate", "equals": "2027-03-15" }
-      ]
+        { "path": "title.closingDate", "equals": "2027-03-15" },
+        { "path": "title.activity.0.status", "equals": "search" },
+        { "path": "title.activity.0.note", "equals": "County search ordered" },
+        { "path": "title.activity.1.status", "equals": "edit" },
+        { "path": "title.activity.2.status", "equals": "edit" },
+        { "path": "title.activity.2.note", "equals": "Order details edited." },
+        { "path": "title.activity.2.at", "type": "string" },
+        { "path": "title.activity.3", "exists": false }
+      ],
+      "save": { "editTime": "title.activity.2.at" }
     },
     {
-      "kind": "command",
-      "name": "the detail page shows the saved values and latest timed edit activity",
-      "run": "node -e 'fetch(new URL(\"/titles/{{id}}\", process.env.TARGET_URL)).then(async (r) => { const html = await r.text(); const form = /<form id=\"edit-form\">([\\s\\S]*?)<\\/form>/.exec(html)?.[1] ?? \"\"; const activity = /<ul class=\"activity\" id=\"activity-list\">([\\s\\S]*?)<\\/ul>/.exec(html)?.[1] ?? \"\"; const latest = activity.split(\"</li>\")[0]; if (!r.ok || !form.includes(\"name=\\\"property\\\" value=\\\"901 Cedar Ave\\\"\") || !form.includes(\"name=\\\"county\\\" value=\\\"Hays\\\"\") || !latest.includes(\"<strong>Edit</strong>\") || !latest.includes(\"Order details edited.\") || !latest.includes(\"<time datetime=\")) process.exit(1); })'",
-      "timeoutSeconds": 30
+      "kind": "browser",
+      "name": "read the saved detail page again",
+      "action": "open",
+      "path": "/titles/{{id}}"
     },
     {
-      "kind": "command",
-      "name": "the worklist shows the updated property and county on the same order",
-      "run": "node -e 'fetch(new URL(\"/\", process.env.TARGET_URL)).then(async (r) => { const html = await r.text(); const row = html.split(\"</li>\").find((part) => part.includes(\"{{fileNumber}}\")); if (!r.ok || !row || !row.includes(\"901 Cedar Ave\") || !row.includes(\"Hays County\")) process.exit(1); })'",
-      "timeoutSeconds": 30
+      "kind": "browser",
+      "name": "the activity list records the edit",
+      "action": "expectText",
+      "text": "Order details edited.",
+      "exact": true
+    },
+    {
+      "kind": "browser",
+      "name": "the activity list shows the new entry time",
+      "action": "expectText",
+      "text": "{{editTime}}",
+      "exact": true
+    },
+    {
+      "kind": "browser",
+      "name": "open the worklist after the browser save",
+      "action": "open",
+      "path": "/"
+    },
+    {
+      "kind": "browser",
+      "name": "the worklist shows the updated property",
+      "action": "expectText",
+      "text": "901 Cedar Ave",
+      "exact": true
+    },
+    {
+      "kind": "browser",
+      "name": "the same worklist row shows the updated county and preserved transaction type",
+      "action": "expectText",
+      "text": "Hays County · Refinance",
+      "exact": true
     }
   ]
 }
