@@ -94,7 +94,7 @@
     { "kind": "browser", "action": "fill", "role": "textbox", "label": "Lender loan number", "value": " ln 001 " },
     { "kind": "browser", "name": "the duplicate is submitted", "action": "click", "role": "button", "text": "Add order" },
     { "kind": "browser", "name": "the intake form shows the match", "action": "expectText", "text": "Possible duplicate order" },
-    { "kind": "browser", "name": "the match includes its file number", "action": "expectText", "text": "{{originalFileNumber}}" },
+    { "kind": "browser", "name": "the duplicate panel shows the full match", "action": "expectText", "text": "{{originalFileNumber}} · 120 Main St. · Loan LN-001" },
     { "kind": "browser", "name": "the coordinator explicitly adds the duplicate", "action": "click", "role": "button", "text": "Add anyway" },
     {
       "kind": "http",
