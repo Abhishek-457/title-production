@@ -186,6 +186,9 @@ const homePage = (query = {}) => {
   section { background: #fff; border: 1px solid #dde1e7; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
   h2 { font-size: 1rem; margin: 0 0 12px; }
   form.add { display: grid; gap: 10px; grid-template-columns: 1fr; }
+  .filter-panel { margin: 0 0 12px; }
+  .filter-panel summary { color: #1f5eff; cursor: pointer; font-size: .85rem; }
+  .filter-panel[open] summary { margin-bottom: 12px; }
   form.filters { display: grid; gap: 10px; }
   .filter-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   .filter-actions a { color: #1f5eff; }
@@ -245,18 +248,18 @@ const homePage = (query = {}) => {
     <p class="error" id="error" role="status"></p>
   </section>
   <section>
-    <h2>Filter title orders</h2>
-    <form class="filters" method="get" action="/">
-      <label>Status<select name="status"><option value="">All statuses</option>${statusOptions}${invalidStatus}</select></label>
-      <label>County<input name="county" value="${escape(submitted('county'))}"></label>
-      <label>Closing before<input name="closingBefore" type="date" value="${escape(submitted('closingBefore'))}"></label>
-      <label>File number or property<input name="q" value="${escape(submitted('q'))}"></label>
-      <div class="filter-actions"><button type="submit">Apply filters</button><a href="/">Clear filters</a></div>
-    </form>
-    ${validated.error ? `<p class="error" id="filter-error" role="alert">${escape(validated.error)}</p>` : ''}
-  </section>
-  <section>
     <h2>Title orders</h2>
+    <details class="filter-panel"${hasFilters || validated.error ? ' open' : ''}>
+      <summary>Filter title orders</summary>
+      <form class="filters" method="get" action="/">
+        <label>Status<select name="status"><option value="">All statuses</option>${statusOptions}${invalidStatus}</select></label>
+        <label>County<input name="county" value="${escape(submitted('county'))}"></label>
+        <label>Closing before<input name="closingBefore" type="date" value="${escape(submitted('closingBefore'))}"></label>
+        <label>File number or property<input name="q" value="${escape(submitted('q'))}"></label>
+        <div class="filter-actions"><button type="submit">Apply filters</button>${hasFilters ? '<a href="/">Clear filters</a>' : ''}</div>
+      </form>
+      ${validated.error ? `<p class="error" id="filter-error" role="alert">${escape(validated.error)}</p>` : ''}
+    </details>
     <p><a href="/import">Import orders from CSV</a></p>
     ${rows ? `<ul class="orders" id="orders-list">${rows}</ul>${more > 0 ? `<template id="more-orders">${moreRows}</template>
     <button type="button" class="text-button" id="toggle-orders" aria-expanded="false">Show ${more} more</button>` : ''}` : `<p class="empty">${hasFilters ? 'No title orders match these filters.' : 'No title orders yet.'}</p>`}

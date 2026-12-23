@@ -28,6 +28,7 @@ test('unit:title-worklist-filters validates stages and closing-before dates', ()
   assert.deepEqual(validateTitleFilters({}), {
     filters: { status: '', county: '', closingBefore: '', q: '' },
   });
+  assert.equal(validateTitleFilters({ status: 'funding' }).error, 'Choose a valid status: Open, Search, Exam, Curative, Clear, Complete.');
   for (const status of ['funding', 'open,search']) {
     assert.match(validateTitleFilters({ status }).error, /Choose a valid status/);
   }

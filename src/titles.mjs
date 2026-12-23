@@ -30,7 +30,8 @@ export const validateTitleFilters = (input) => {
   const value = (key) => (typeof source[key] === 'string' ? source[key].trim() : '');
   const status = value('status');
   if (status && !titleStatuses.includes(status)) {
-    return { error: `Choose a valid status: ${titleStatuses.join(', ')}.` };
+    const labels = titleStatuses.map((value) => `${value.charAt(0).toUpperCase()}${value.slice(1)}`);
+    return { error: `Choose a valid status: ${labels.join(', ')}.` };
   }
   const closingBefore = value('closingBefore');
   if (closingBefore && dateField(closingBefore).error) {
