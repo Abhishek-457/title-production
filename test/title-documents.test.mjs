@@ -138,6 +138,7 @@ test('unit:title-documents replaces, deletes, and records the inverse activity',
   const originalStorageName = original.file.storageName;
   const replacementData = Buffer.from('%PDF-1.4\nReplacement\n%%EOF\n');
   const replacement = upload(store, id, '  Order package  ', 'replacement.pdf', replacementData).document;
+  const replacementStorageName = replacement.file.storageName;
 
   assert.equal(store.get(id).documents.length, 1);
   assert.equal(replacement.file.name, 'replacement.pdf');
@@ -153,7 +154,7 @@ test('unit:title-documents replaces, deletes, and records the inverse activity',
   assert.equal(buildDocumentChecklist(store.get(id))[0].status, 'missing');
   assert.equal(store.readDocumentFile(id, 0), null);
   assert.deepEqual(store.get(id).activity.map((entry) => entry.type), ['document-upload', 'document-upload', 'document-delete']);
-  await assert.rejects(access(join(`${file}.files`, replacement.file.storageName)), { code: 'ENOENT' });
+  await assert.rejects(access(join(`${file}.files`, replacementStorageName)), { code: 'ENOENT' });
 
   const reopened = openTitleStore(file);
   assert.deepEqual(reopened.get(id), deleted.title);

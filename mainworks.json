@@ -36,7 +36,8 @@
         "Title orders are saved in data/titles.json and survive a restart.",
         "The worklist lists each order with its file number, property and status; over five orders it shows five and a count that expands.",
         "The order detail page shows the full order, current status and activity; over five activity entries it shows five and a count that expands.",
-        "The detail page adds and receives documents; over five documents it shows five and a count that expands, and the worklist shows each order's missing-document count."
+        "The detail page adds and receives documents; over five documents it shows five and a count that expands, and the worklist shows each order's missing-document count.",
+        "The order page shows the order package, search package, commitment and closing checklist with received and missing states, uploads PDF, PNG, JPG and JPEG files up to 10 MB, and lists received files with type, size, upload date, preview, download and delete controls."
       ]
     },
     {
@@ -47,7 +48,9 @@
         "Transaction type is purchase or refinance when given; POST returns a generated fileNumber and status open.",
         "POST /api/titles/<id>/status accepts open, search, exam, curative, clear or complete with an optional note and appends a timed activity entry.",
         "Unknown statuses answer 400 without changing the order; POST /api/titles/<id>/complete remains an alias for completion.",
-        "POST /api/titles/<id>/documents adds a trimmed missing document or answers 400 for an empty name; POST /api/titles/<id>/documents/<index>/received stamps receivedAt or answers 404 for an unknown index."
+        "POST /api/titles/<id>/documents adds a trimmed missing document or answers 400 for an empty name; POST /api/titles/<id>/documents/<index>/received stamps receivedAt or answers 404 for an unknown index.",
+        "GET /api/titles/<id>/documents lists the documents and the four-item checklist; POST /api/titles/<id>/documents/upload accepts multipart documentName and file fields, stores the file on disk and appends upload activity.",
+        "GET /api/titles/<id>/documents/<index>/file previews a file inline, with ?download=1 downloading it; DELETE /api/titles/<id>/documents/<index> removes the file, returns the item to missing and appends delete activity."
       ]
     }
   ]
