@@ -26,25 +26,34 @@ const escape = (value) => String(value).replace(/[&<>"']/g, (character) => (
 
 const transactionLabel = (type) => (type ? `${type.charAt(0).toUpperCase()}${type.slice(1)}` : '');
 
-const orderRow = (title) => `<li class="order">
+const orderRow = (title) => {
+  const missing = (title.documents ?? []).filter((document) => document.status === 'missing').length;
+  return `<li class="order">
   <div class="order-main">
     <a class="file-number" href="/titles/${escape(title.id)}">${escape(title.fileNumber ?? '')}</a>
     <strong>${escape(title.property)}</strong>
     <span class="meta">${escape(title.county)} County${title.transactionType ? ` · ${escape(transactionLabel(title.transactionType))}` : ''}</span>
+    <span class="meta">${missing} missing document${missing === 1 ? '' : 's'}</span>
   </div>
   ${title.status === 'open'
     ? `<div class="order-side"><span class="status open">Open</span><form class="complete" data-id="${escape(title.id)}"><button type="submit">Mark complete</button></form></div>`
     : `<div class="order-side"><span class="status ${title.status === 'complete' ? 'done' : 'open'}">${escape(transactionLabel(title.status))}</span></div>`}
 </li>`;
+};
 
 const detailRow = (label, value) => `<div><dt>${escape(label)}</dt><dd>${escape(value ?? '—')}</dd></div>`;
 const activityRow = (entry) => `<li class="activity-entry"><div class="activity-meta"><strong>${escape(transactionLabel(entry.status))}</strong><time datetime="${escape(entry.at)}">${escape(entry.at)}</time></div>${entry.note ? `<p class="note">${escape(entry.note)}</p>` : ''}</li>`;
+const documentRow = (document, index) => `<li class="document-entry"><div class="activity-meta"><strong>${escape(document.name)}</strong><span>${document.status === 'received' ? 'Received' : 'Missing'}</span></div>${document.receivedAt ? `<time datetime="${escape(document.receivedAt)}">${escape(document.receivedAt)}</time>` : `<form class="receive-document" data-index="${index}"><button type="submit">Mark received</button></form>`}</li>`;
 
 const detailPage = (title) => {
   const activity = (title.activity ?? []).slice().reverse();
   const rows = activity.slice(0, 5).map(activityRow).join('\n');
   const moreRows = activity.slice(5).map(activityRow).join('\n');
   const more = activity.length - 5;
+  const documents = title.documents ?? [];
+  const documentRows = documents.slice(0, 5).map(documentRow).join('\n');
+  const moreDocumentRows = documents.slice(5).map((document, index) => documentRow(document, index + 5)).join('\n');
+  const moreDocuments = documents.length - 5;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -76,6 +85,9 @@ const detailPage = (title) => {
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
   li { border-top: 1px solid #e6e9ef; padding-top: 12px; }
   li:first-child { border-top: 0; padding-top: 0; }
+  .document-entry { overflow-wrap: anywhere; }
+  .document-entry time { display: block; margin-top: 4px; color: #4a5160; font-size: .85rem; }
+  .receive-document { margin-top: 8px; }
   .activity-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
   time { color: #4a5160; font-size: .85rem; overflow-wrap: anywhere; }
   .note { margin: 4px 0 0; overflow-wrap: anywhere; }
@@ -99,6 +111,16 @@ const detailPage = (title) => {
       <button type="submit">Save status</button>
       <p class="error" id="error" role="status"></p>
     </form>
+  </section>
+  <section id="documents">
+    <h2>Documents</h2>
+    <form id="add-document-form">
+      <label>Document name<input name="name" placeholder="Warranty deed" required></label>
+      <button type="submit">Add document</button>
+      <p class="error" id="document-error" role="status"></p>
+    </form>
+    ${documents.length ? `<ul class="documents" id="documents-list">${documentRows}</ul>${moreDocuments > 0 ? `<template id="more-documents">${moreDocumentRows}</template>
+    <button type="button" class="text-button" id="toggle-documents" aria-expanded="false">Show ${moreDocuments} more</button>` : ''}` : '<p class="empty">No documents yet.</p>'}
   </section>
   <section>
     <h2>Details</h2>
@@ -131,6 +153,40 @@ const detailPage = (title) => {
     const body = await response.json().catch(() => ({}));
     error.textContent = body.error ?? 'Choose a listed status and save again.';
   });
+  const documentForm = document.getElementById('add-document-form');
+  const documentError = document.getElementById('document-error');
+  documentForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    documentError.textContent = '';
+    const data = Object.fromEntries(new FormData(documentForm));
+    const response = await fetch('/api/titles/${escape(title.id)}/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
+    if (response.ok) { location.reload(); return; }
+    const body = await response.json().catch(() => ({}));
+    documentError.textContent = body.error ?? 'Add a document name and try again.';
+  });
+  document.addEventListener('submit', async (event) => {
+    const received = event.target.closest('form.receive-document');
+    if (!received) return;
+    event.preventDefault();
+    await fetch('/api/titles/${escape(title.id)}/documents/' + received.dataset.index + '/received', { method: 'POST' });
+    location.reload();
+  });
+  const documentsList = document.getElementById('documents-list');
+  const moreDocuments = document.getElementById('more-documents');
+  const toggleDocuments = document.getElementById('toggle-documents');
+  if (toggleDocuments) {
+    toggleDocuments.addEventListener('click', () => {
+      if (toggleDocuments.getAttribute('aria-expanded') === 'true') {
+        while (documentsList.children.length > 5) documentsList.lastElementChild.remove();
+        toggleDocuments.textContent = 'Show ' + moreDocuments.content.children.length + ' more';
+        toggleDocuments.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      documentsList.append(moreDocuments.content.cloneNode(true));
+      toggleDocuments.textContent = 'Show fewer';
+      toggleDocuments.setAttribute('aria-expanded', 'true');
+    });
+  }
   const activityList = document.getElementById('activity-list');
   const moreActivity = document.getElementById('more-activity');
   const toggleActivity = document.getElementById('toggle-activity');
@@ -209,6 +265,9 @@ const homePage = (query = {}) => {
   .status.done { color: #17733a; }
   .empty { margin: 0; color: #4a5160; }
   .error { min-height: 1.2em; margin: 8px 0 0; color: #b42318; }
+  .duplicates { margin-top: 12px; overflow-wrap: anywhere; }
+  .duplicates p { margin: 0 0 8px; font-weight: 600; }
+  .duplicates ul { margin: 0 0 8px; padding-left: 20px; }
   @media (min-width: 600px) {
     form.add { grid-template-columns: 1fr 1fr; align-items: end; }
     form.add .wide { grid-column: 1 / -1; }
@@ -240,12 +299,14 @@ const homePage = (query = {}) => {
       <label>Buyer<input name="buyer" placeholder="Maya Chen"></label>
       <label>Seller<input name="seller" placeholder="Luis Ortega"></label>
       <label>Lender<input name="lender" placeholder="First Bank"></label>
+      <label>Lender loan number<input name="loanNumber" placeholder="LN-001"></label>
       <label>Loan amount<input name="loanAmount" type="number" min="0" step="0.01" inputmode="decimal" placeholder="420000"></label>
       <label>Sales price<input name="salesPrice" type="number" min="0" step="0.01" inputmode="decimal" placeholder="525000"></label>
       <label>Closing date<input name="closingDate" type="date"></label>
       <button type="submit" class="wide">Add order</button>
     </form>
     <p class="error" id="error" role="status"></p>
+    <div class="duplicates" id="duplicates" hidden></div>
   </section>
   <section>
     <h2>Title orders</h2>
@@ -268,14 +329,37 @@ const homePage = (query = {}) => {
 <script>
   const form = document.getElementById('add-form');
   const error = document.getElementById('error');
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
+  const duplicates = document.getElementById('duplicates');
+  const submitOrder = async (overrideDuplicates = false) => {
     error.textContent = '';
+    duplicates.hidden = true;
+    duplicates.replaceChildren();
     const data = Object.fromEntries(new FormData(form));
+    if (overrideDuplicates) data.overrideDuplicates = true;
     const response = await fetch('/api/titles', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
     if (response.ok) { location.reload(); return; }
     const body = await response.json().catch(() => ({}));
+    if (response.status === 409 && Array.isArray(body.duplicates)) {
+      const heading = document.createElement('p');
+      heading.textContent = 'Possible duplicate order';
+      const list = document.createElement('ul');
+      for (const match of body.duplicates) {
+        const item = document.createElement('li');
+        item.textContent = match.fileNumber + ' · ' + match.property + ' · Loan ' + match.loanNumber;
+        list.append(item);
+      }
+      const addAnyway = document.createElement('button');
+      addAnyway.type = 'button';
+      addAnyway.textContent = 'Add anyway';
+      addAnyway.addEventListener('click', () => submitOrder(true));
+      duplicates.replaceChildren(heading, list, addAnyway);
+      duplicates.hidden = false;
+    }
     error.textContent = body.error ?? 'Check the order details, then add the order again.';
+  };
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    submitOrder();
   });
   const list = document.getElementById('orders-list');
   const moreOrders = document.getElementById('more-orders');
@@ -399,6 +483,7 @@ const server = createServer(async (request, response) => {
     const body = await readJson(request);
     if (body === null) return sendJson(response, 400, { error: 'Send a JSON body with a property and county.' });
     const created = store.create(body);
+    if (created.duplicates) return sendJson(response, 409, { error: 'Review the matching order or choose Add anyway.', duplicates: created.duplicates });
     if (created.error) return sendJson(response, 400, { error: created.error });
     return sendJson(response, 201, { title: created.title });
   }
@@ -412,6 +497,20 @@ const server = createServer(async (request, response) => {
   if (request.method === 'GET' && single) {
     const title = store.get(single[1]);
     return title ? sendJson(response, 200, { title }) : sendJson(response, 404, { error: 'No title order with that id.' });
+  }
+  const documents = /^\/api\/titles\/([^/]+)\/documents$/.exec(path);
+  if (request.method === 'POST' && documents) {
+    const body = await readJson(request);
+    const added = store.addDocument(documents[1], body?.name);
+    if (!added) return sendJson(response, 404, { error: 'No title order with that id.' });
+    if (added.error) return sendJson(response, 400, { error: added.error });
+    return sendJson(response, 201, { title: added.title });
+  }
+  const received = /^\/api\/titles\/([^/]+)\/documents\/(\d+)\/received$/.exec(path);
+  if (request.method === 'POST' && received) {
+    const changed = store.receiveDocument(received[1], Number(received[2]));
+    if (!changed) return sendJson(response, 404, { error: 'No document with that index.' });
+    return sendJson(response, 200, { title: changed.title });
   }
   const status = /^\/api\/titles\/([^/]+)\/status$/.exec(path);
   if (request.method === 'POST' && status) {
