@@ -1,0 +1,120 @@
+{
+  "id": "title-duplicate-intake",
+  "title": "A coordinator reviews a duplicate title order before adding it",
+  "description": "Normalized property and lender loan number matches require an explicit override, while missing or distinct values create normally.",
+  "tags": [],
+  "target": "any",
+  "required": false,
+  "secrets": [],
+  "steps": [
+    {
+      "kind": "http",
+      "name": "the app answers health",
+      "method": "GET",
+      "path": "/healthz",
+      "status": 200,
+      "expect": [{ "path": "ok", "equals": true }]
+    },
+    {
+      "kind": "http",
+      "name": "the original order is saved with its lender loan number",
+      "method": "POST",
+      "path": "/api/titles",
+      "body": { "property": "120 Main St.", "county": "Travis", "transactionType": "purchase", "loanNumber": "LN-001" },
+      "status": 201,
+      "expect": [
+        { "path": "title.status", "equals": "open" },
+        { "path": "title.loanNumber", "equals": "LN-001" }
+      ],
+      "save": { "originalId": "title.id", "originalFileNumber": "title.fileNumber" }
+    },
+    {
+      "kind": "http",
+      "name": "normalized property and loan number matches return the existing order",
+      "method": "POST",
+      "path": "/api/titles",
+      "body": { "property": "  120   MAIN st ", "county": "Travis", "loanNumber": " ln 001 " },
+      "status": 409,
+      "expect": [
+        { "path": "error", "equals": "Review the matching order or choose Add anyway." },
+        { "path": "duplicates", "includes": { "id": "{{originalId}}", "fileNumber": "{{originalFileNumber}}", "property": "120 Main St.", "loanNumber": "LN-001" } }
+      ]
+    },
+    {
+      "kind": "http",
+      "name": "the refused duplicate leaves the store unchanged",
+      "method": "GET",
+      "path": "/api/titles",
+      "status": 200,
+      "expect": [
+        { "path": "titles.length", "equals": 1 },
+        { "path": "titles", "includes": { "id": "{{originalId}}", "fileNumber": "{{originalFileNumber}}" } }
+      ]
+    },
+    {
+      "kind": "http",
+      "name": "an invalid loan number is refused",
+      "method": "POST",
+      "path": "/api/titles",
+      "body": { "property": "120 Main St", "county": "Travis", "loanNumber": 42 },
+      "status": 400,
+      "expect": [{ "path": "error", "equals": "Loan number must be text." }]
+    },
+    {
+      "kind": "http",
+      "name": "a missing loan number does not trigger a duplicate",
+      "method": "POST",
+      "path": "/api/titles",
+      "body": { "property": "120 Main St", "county": "Travis" },
+      "status": 201,
+      "expect": [{ "path": "title.loanNumber", "equals": null }],
+      "save": { "missingLoanId": "title.id" }
+    },
+    {
+      "kind": "http",
+      "name": "a distinct property creates normally",
+      "method": "POST",
+      "path": "/api/titles",
+      "body": { "property": "121 Main St", "county": "Travis", "loanNumber": "LN-001" },
+      "status": 201,
+      "save": { "distinctPropertyId": "title.id" }
+    },
+    {
+      "kind": "http",
+      "name": "a distinct loan number creates normally",
+      "method": "POST",
+      "path": "/api/titles",
+      "body": { "property": "120 Main St", "county": "Travis", "loanNumber": "LN-002" },
+      "status": 201,
+      "save": { "distinctLoanId": "title.id" }
+    },
+    { "kind": "browser", "name": "the coordinator opens intake", "action": "open", "path": "/" },
+    { "kind": "browser", "action": "fill", "role": "textbox", "label": "Property address", "value": "  120   MAIN st " },
+    { "kind": "browser", "action": "fill", "role": "textbox", "label": "County", "value": "Travis" },
+    { "kind": "browser", "action": "fill", "role": "textbox", "label": "Lender loan number", "value": " ln 001 " },
+    { "kind": "browser", "name": "the duplicate is submitted", "action": "click", "role": "button", "text": "Add order" },
+    { "kind": "browser", "name": "the intake form shows the match", "action": "expectText", "text": "Possible duplicate order" },
+    { "kind": "browser", "name": "the match includes its file number", "action": "expectText", "text": "{{originalFileNumber}}" },
+    { "kind": "browser", "name": "the coordinator explicitly adds the duplicate", "action": "click", "role": "button", "text": "Add anyway" },
+    {
+      "kind": "http",
+      "name": "all normal and overridden orders are listed",
+      "method": "GET",
+      "path": "/api/titles",
+      "status": 200,
+      "expect": [
+        { "path": "titles.length", "equals": 5 },
+        { "path": "titles", "includes": { "id": "{{originalId}}", "loanNumber": "LN-001" } },
+        { "path": "titles", "includes": { "id": "{{missingLoanId}}", "loanNumber": null } },
+        { "path": "titles", "includes": { "id": "{{distinctPropertyId}}", "property": "121 Main St" } },
+        { "path": "titles", "includes": { "id": "{{distinctLoanId}}", "loanNumber": "LN-002" } }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "the original and overridden orders both appear in the worklist",
+      "run": "node -e 'const base = process.env.TARGET_URL; (async () => { const titles = (await (await fetch(new URL(\"/api/titles\", base))).json()).titles; const matches = titles.filter((title) => title.loanNumber === \"LN-001\" && title.property.replace(/[^a-z0-9]+/gi, \" \").trim().replace(/\\s+/g, \" \").toLowerCase() === \"120 main st\"); const html = await (await fetch(new URL(\"/\", base))).text(); if (matches.length !== 2 || new Set(matches.map((title) => title.id)).size !== 2 || !matches.some((title) => title.id === \"{{originalId}}\") || !matches.every((title) => html.includes(title.fileNumber))) process.exit(1); })()'",
+      "timeoutSeconds": 30
+    }
+  ]
+}
