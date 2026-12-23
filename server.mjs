@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { CSV_TEMPLATE, importTitleOrders } from './src/title-import.mjs';
 import { filterTitles, openTitleStore, titleStatuses, validateTitleFilters } from './src/titles.mjs';
+import { appShell, escapeHtml as escape } from './src/ui.mjs';
 
 const port = Number(process.env.PORT || process.env.MAINWORKS_E2E_SERVE_PORT || 43911);
 const store = openTitleStore();
@@ -20,11 +21,8 @@ const readJson = (request) => new Promise((resolve) => {
   });
 });
 
-const escape = (value) => String(value).replace(/[&<>"']/g, (character) => (
-  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]
-));
-
 const transactionLabel = (type) => (type ? `${type.charAt(0).toUpperCase()}${type.slice(1)}` : '');
+const statusBadge = (status) => `<span class="badge status-${escape(status)}">${escape(transactionLabel(status))}</span>`;
 
 const orderRow = (title) => {
   const missing = (title.documents ?? []).filter((document) => document.status === 'missing').length;
@@ -36,14 +34,14 @@ const orderRow = (title) => {
     <span class="meta">${missing} missing document${missing === 1 ? '' : 's'}</span>
   </div>
   ${title.status === 'open'
-    ? `<div class="order-side"><span class="status open">Open</span><form class="complete" data-id="${escape(title.id)}"><button type="submit">Mark complete</button></form></div>`
-    : `<div class="order-side"><span class="status ${title.status === 'complete' ? 'done' : 'open'}">${escape(transactionLabel(title.status))}</span></div>`}
+    ? `<div class="order-side">${statusBadge(title.status)}<form class="complete" data-id="${escape(title.id)}"><button type="submit" class="secondary">Mark complete</button></form></div>`
+    : `<div class="order-side">${statusBadge(title.status)}</div>`}
 </li>`;
 };
 
 const detailRow = (label, value) => `<div><dt>${escape(label)}</dt><dd>${escape(value ?? '—')}</dd></div>`;
 const activityRow = (entry) => `<li class="activity-entry"><div class="activity-meta"><strong>${escape(transactionLabel(entry.status))}</strong><time datetime="${escape(entry.at)}">${escape(entry.at)}</time></div>${entry.note ? `<p class="note">${escape(entry.note)}</p>` : ''}</li>`;
-const documentRow = (document, index) => `<li class="document-entry"><div class="activity-meta"><strong>${escape(document.name)}</strong><span>${document.status === 'received' ? 'Received' : 'Missing'}</span></div>${document.receivedAt ? `<time datetime="${escape(document.receivedAt)}">${escape(document.receivedAt)}</time>` : `<form class="receive-document" data-index="${index}"><button type="submit">Mark received</button></form>`}</li>`;
+const documentRow = (document, index) => `<li class="document-entry"><div class="activity-meta"><strong>${escape(document.name)}</strong><span>${document.status === 'received' ? 'Received' : 'Missing'}</span></div>${document.receivedAt ? `<time datetime="${escape(document.receivedAt)}">${escape(document.receivedAt)}</time>` : `<form class="receive-document" data-index="${index}"><button type="submit" class="secondary">Mark received</button></form>`}</li>`;
 
 const detailPage = (title) => {
   const activity = (title.activity ?? []).slice().reverse();
@@ -54,75 +52,30 @@ const detailPage = (title) => {
   const documentRows = documents.slice(0, 5).map(documentRow).join('\n');
   const moreDocumentRows = documents.slice(5).map((document, index) => documentRow(document, index + 5)).join('\n');
   const moreDocuments = documents.length - 5;
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escape(title.fileNumber ?? title.property)} · Title Production</title>
-<style>
-  :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: #f6f7f9; color: #16181d; }
-  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
-  a { color: #1f5eff; }
-  .back { display: inline-block; margin-bottom: 20px; }
-  h1 { font-size: 1.6rem; margin: 0 0 4px; overflow-wrap: anywhere; }
-  .file-number { margin: 0 0 20px; color: #4a5160; }
-  section { background: #fff; border: 1px solid #dde1e7; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
-  h2 { font-size: 1rem; margin: 0 0 12px; }
-  .current { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
-  .status { font-weight: 600; color: #17733a; }
-  form { display: grid; gap: 10px; }
-  label { display: grid; gap: 4px; font-size: .85rem; color: #4a5160; }
-  input, select { font: inherit; padding: 8px 10px; border: 1px solid #c6ccd6; border-radius: 6px; width: 100%; min-width: 0; background: #fff; color: inherit; }
-  button { font: inherit; padding: 8px 12px; border: 0; border-radius: 6px; background: #1f5eff; color: #fff; cursor: pointer; justify-self: start; }
-  button.text-button { background: none; color: #1f5eff; padding: 8px 0; }
-  dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin: 0; }
-  dl div { min-width: 0; }
-  dt { color: #4a5160; font-size: .85rem; margin-bottom: 4px; }
-  dd { margin: 0; overflow-wrap: anywhere; }
-  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-  li { border-top: 1px solid #e6e9ef; padding-top: 12px; }
-  li:first-child { border-top: 0; padding-top: 0; }
-  .document-entry { overflow-wrap: anywhere; }
-  .document-entry time { display: block; margin-top: 4px; color: #4a5160; font-size: .85rem; }
-  .receive-document { margin-top: 8px; }
-  .activity-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
-  time { color: #4a5160; font-size: .85rem; overflow-wrap: anywhere; }
-  .note { margin: 4px 0 0; overflow-wrap: anywhere; }
-  .empty { margin: 0; color: #4a5160; }
-  .error { min-height: 1.2em; margin: 0; color: #b42318; }
-  @media (min-width: 600px) { form { grid-template-columns: 1fr 1fr auto; align-items: end; } .error { grid-column: 1 / -1; } }
-</style>
-</head>
-<body>
-<main>
+  const content = `
   <a class="back" href="/">← All title orders</a>
-  <h1>${escape(title.property)}</h1>
-  <p class="file-number">${escape(title.fileNumber ?? '')}</p>
-  <section>
-    <div class="current"><h2>Current status</h2><span class="status">${escape(transactionLabel(title.status))}</span></div>
-    <form id="status-form">
+  <section class="card">
+    <div class="current"><h2>Current status</h2>${statusBadge(title.status)}</div>
+    <form id="status-form" class="form-grid">
       <label>Move to
         <select name="status">${titleStatuses.map((status) => `<option value="${status}"${status === title.status ? ' selected' : ''}>${transactionLabel(status)}</option>`).join('')}</select>
       </label>
       <label>Note<input name="note" placeholder="What happened?"></label>
       <button type="submit">Save status</button>
-      <p class="error" id="error" role="status"></p>
+      <p class="error" id="error" role="status" aria-live="polite"></p>
     </form>
   </section>
   <section id="documents">
     <h2>Documents</h2>
-    <form id="add-document-form">
+    <form id="add-document-form" class="form-grid">
       <label>Document name<input name="name" placeholder="Warranty deed" required></label>
       <button type="submit">Add document</button>
-      <p class="error" id="document-error" role="status"></p>
+      <p class="error" id="document-error" role="status" aria-live="polite"></p>
     </form>
     ${documents.length ? `<ul class="documents" id="documents-list">${documentRows}</ul>${moreDocuments > 0 ? `<template id="more-documents">${moreDocumentRows}</template>
-    <button type="button" class="text-button" id="toggle-documents" aria-expanded="false">Show ${moreDocuments} more</button>` : ''}` : '<p class="empty">No documents yet.</p>'}
+    <button type="button" class="text-button" id="toggle-documents" aria-expanded="false">Show ${moreDocuments} more</button>` : ''}` : '<p class="empty-state">No documents yet.</p>'}
   </section>
-  <section>
+  <section class="card">
     <h2>Details</h2>
     <dl>
       ${detailRow('County', `${title.county} County`)}
@@ -135,13 +88,13 @@ const detailPage = (title) => {
       ${detailRow('Closing date', title.closingDate)}
     </dl>
   </section>
-  <section>
+  <section class="card">
     <h2>Activity</h2>
     ${activity.length ? `<ul class="activity" id="activity-list">${rows}</ul>${more > 0 ? `<template id="more-activity">${moreRows}</template>
-    <button type="button" class="text-button" id="toggle-activity" aria-expanded="false">Show ${more} more</button>` : ''}` : '<p class="empty">No activity yet.</p>'}
+    <button type="button" class="text-button" id="toggle-activity" aria-expanded="false">Show ${more} more</button>` : ''}` : '<p class="empty-state">No activity yet.</p>'}
   </section>
-</main>
-<script>
+`;
+  const script = `
   const form = document.getElementById('status-form');
   const error = document.getElementById('error');
   form.addEventListener('submit', async (event) => {
@@ -203,9 +156,15 @@ const detailPage = (title) => {
       toggleActivity.setAttribute('aria-expanded', 'true');
     });
   }
-</script>
-</body>
-</html>`;
+`;
+  return appShell({
+    title: title.fileNumber ?? title.property,
+    heading: title.property,
+    description: `${title.fileNumber ?? ''} · Review the order, documents and production activity.`,
+    active: 'worklist',
+    content,
+    script,
+  });
 };
 
 const homePage = (query = {}) => {
@@ -223,110 +182,55 @@ const homePage = (query = {}) => {
   const rows = titles.slice(0, 5).map(orderRow).join('\n');
   const moreRows = titles.slice(5).map(orderRow).join('\n');
   const more = titles.length - 5;
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Title Production</title>
-<style>
-  :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: #f6f7f9; color: #16181d; }
-  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
-  h1 { font-size: 1.6rem; margin: 0 0 4px; }
-  .lede { margin: 0 0 20px; color: #4a5160; }
-  .counts { display: flex; gap: 24px; margin: 0 0 24px; font-variant-numeric: tabular-nums; }
-  .counts strong { display: block; font-size: 1.4rem; }
-  .counts span { color: #4a5160; font-size: .85rem; }
-  section { background: #fff; border: 1px solid #dde1e7; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
-  h2 { font-size: 1rem; margin: 0 0 12px; }
-  form.add { display: grid; gap: 10px; grid-template-columns: 1fr; }
-  .filter-panel { margin: 0 0 12px; }
-  .filter-panel summary { color: #1f5eff; cursor: pointer; font-size: .85rem; }
-  .filter-panel[open] summary { margin-bottom: 12px; }
-  form.filters { display: grid; gap: 10px; }
-  .filter-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-  .filter-actions a { color: #1f5eff; }
-  label { display: grid; gap: 4px; font-size: .85rem; color: #4a5160; min-width: 0; }
-  input, select { font: inherit; padding: 8px 10px; border: 1px solid #c6ccd6; border-radius: 6px; width: 100%; min-width: 0; background: #fff; color: inherit; }
-  button { font: inherit; padding: 8px 12px; border: 0; border-radius: 6px; background: #1f5eff; color: #fff; cursor: pointer; }
-  button.text-button { background: none; color: #1f5eff; padding: 8px 0; }
-  form.add button { width: 100%; }
-  ul.orders { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-  li.order { display: flex; flex-wrap: wrap; gap: 8px 12px; justify-content: space-between; align-items: center; border: 1px solid #e6e9ef; border-radius: 8px; padding: 10px 12px; }
-  .order-main { display: grid; gap: 2px; min-width: 0; }
-  li.order strong { display: block; overflow-wrap: anywhere; }
-  .file-number { color: #1f5eff; font-size: .8rem; font-variant-numeric: tabular-nums; }
-  .meta { color: #4a5160; font-size: .85rem; overflow-wrap: anywhere; }
-  .order-side { display: flex; align-items: center; gap: 8px; }
-  .status { font-size: .85rem; }
-  .status.open { color: #4a5160; }
-  .status.done { color: #17733a; }
-  .empty { margin: 0; color: #4a5160; }
-  .error { min-height: 1.2em; margin: 8px 0 0; color: #b42318; }
-  .duplicates { margin-top: 12px; overflow-wrap: anywhere; }
-  .duplicates p { margin: 0 0 8px; font-weight: 600; }
-  .duplicates ul { margin: 0 0 8px; padding-left: 20px; }
-  @media (min-width: 600px) {
-    form.add { grid-template-columns: 1fr 1fr; align-items: end; }
-    form.add .wide { grid-column: 1 / -1; }
-    form.add button { width: auto; justify-self: start; }
-    form.filters { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
-    .filter-actions { grid-column: 1 / -1; }
-  }
-</style>
-</head>
-<body>
-<main>
-  <h1>Title Production</h1>
-  <p class="lede">Track every title order from intake to completion.</p>
+  const content = `
   <div class="counts">
     <div><strong>${open}</strong><span>open</span></div>
     <div><strong>${complete}</strong><span>complete</span></div>
   </div>
-  <section>
-    <h2>Add a title order</h2>
-    <form class="add" id="add-form">
-      <label class="wide">Property address<input name="property" placeholder="120 Main St" required></label>
-      <label>County<input name="county" placeholder="Travis" required></label>
-      <label>Transaction type
-        <select name="transactionType">
-          <option value="purchase">Purchase</option>
-          <option value="refinance">Refinance</option>
-        </select>
-      </label>
-      <label>Buyer<input name="buyer" placeholder="Maya Chen"></label>
-      <label>Seller<input name="seller" placeholder="Luis Ortega"></label>
-      <label>Lender<input name="lender" placeholder="First Bank"></label>
-      <label>Lender loan number<input name="loanNumber" placeholder="LN-001"></label>
-      <label>Loan amount<input name="loanAmount" type="number" min="0" step="0.01" inputmode="decimal" placeholder="420000"></label>
-      <label>Sales price<input name="salesPrice" type="number" min="0" step="0.01" inputmode="decimal" placeholder="525000"></label>
-      <label>Closing date<input name="closingDate" type="date"></label>
-      <button type="submit" class="wide">Add order</button>
-    </form>
-    <p class="error" id="error" role="status"></p>
-    <div class="duplicates" id="duplicates" hidden></div>
-  </section>
-  <section>
-    <h2>Title orders</h2>
-    <details class="filter-panel"${hasFilters || validated.error ? ' open' : ''}>
-      <summary>Filter title orders</summary>
-      <form class="filters" method="get" action="/">
-        <label>Status<select name="status"><option value="">All statuses</option>${statusOptions}${invalidStatus}</select></label>
-        <label>County<input name="county" value="${escape(submitted('county'))}"></label>
-        <label>Closing before<input name="closingBefore" type="date" value="${escape(submitted('closingBefore'))}"></label>
-        <label>File number or property<input name="q" value="${escape(submitted('q'))}"></label>
-        <div class="filter-actions"><button type="submit">Apply filters</button>${hasFilters ? '<a href="/">Clear filters</a>' : ''}</div>
+  <div class="home-layout">
+    <section class="card" id="title-orders">
+      <h2>Title orders</h2>
+      <details class="filter-panel"${hasFilters || validated.error ? ' open' : ''}>
+        <summary>Filter title orders</summary>
+        <form class="form-grid filters" method="get" action="/">
+          <label>Status<select name="status"><option value="">All statuses</option>${statusOptions}${invalidStatus}</select></label>
+          <label>County<input name="county" value="${escape(submitted('county'))}"></label>
+          <label>Closing before<input name="closingBefore" type="date" value="${escape(submitted('closingBefore'))}"></label>
+          <label>File number or property<input name="q" value="${escape(submitted('q'))}"></label>
+          <div class="filter-actions wide"><button type="submit">Apply filters</button>${hasFilters ? '<a class="button secondary" href="/">Clear filters</a>' : ''}</div>
+        </form>
+        ${validated.error ? `<p class="error" id="filter-error" role="alert">${escape(validated.error)}</p>` : ''}
+      </details>
+      <p class="import-action"><a href="/import">Import orders from CSV</a></p>
+      ${rows ? `<ul class="orders" id="orders-list">${rows}</ul>${more > 0 ? `<template id="more-orders">${moreRows}</template>
+      <button type="button" class="text-button" id="toggle-orders" aria-expanded="false">Show ${more} more</button>` : ''}` : `<div class="empty-state"><p>${hasFilters ? 'No title orders match these filters.' : 'No title orders yet. Add the first order to start the worklist.'}</p>${hasFilters ? '' : '<a class="button" href="#new-order">Add a title order</a>'}</div>`}
+    </section>
+    <section class="card" id="new-order">
+      <h2>Add a title order</h2>
+      <form class="form-grid add" id="add-form">
+        <label class="wide">Property address<input name="property" placeholder="120 Main St" required></label>
+        <label>County<input name="county" placeholder="Travis" required></label>
+        <label>Transaction type
+          <select name="transactionType">
+            <option value="purchase">Purchase</option>
+            <option value="refinance">Refinance</option>
+          </select>
+        </label>
+        <label>Buyer<input name="buyer" placeholder="Maya Chen"></label>
+        <label>Seller<input name="seller" placeholder="Luis Ortega"></label>
+        <label>Lender<input name="lender" placeholder="First Bank"></label>
+        <label>Lender loan number<input name="loanNumber" placeholder="LN-001"></label>
+        <label>Loan amount<input name="loanAmount" type="number" min="0" step="0.01" inputmode="decimal" placeholder="420000"></label>
+        <label>Sales price<input name="salesPrice" type="number" min="0" step="0.01" inputmode="decimal" placeholder="525000"></label>
+        <label>Closing date<input name="closingDate" type="date"></label>
+        <button type="submit" class="wide">Add order</button>
       </form>
-      ${validated.error ? `<p class="error" id="filter-error" role="alert">${escape(validated.error)}</p>` : ''}
-    </details>
-    <p><a href="/import">Import orders from CSV</a></p>
-    ${rows ? `<ul class="orders" id="orders-list">${rows}</ul>${more > 0 ? `<template id="more-orders">${moreRows}</template>
-    <button type="button" class="text-button" id="toggle-orders" aria-expanded="false">Show ${more} more</button>` : ''}` : `<p class="empty">${hasFilters ? 'No title orders match these filters.' : 'No title orders yet.'}</p>`}
-  </section>
-</main>
-<script>
+      <p class="error" id="error" role="status" aria-live="polite"></p>
+      <div class="duplicates" id="duplicates" hidden></div>
+    </section>
+  </div>
+`;
+  const script = `
   const form = document.getElementById('add-form');
   const error = document.getElementById('error');
   const duplicates = document.getElementById('duplicates');
@@ -384,56 +288,40 @@ const homePage = (query = {}) => {
     await fetch('/api/titles/' + encodeURIComponent(complete.dataset.id) + '/complete', { method: 'POST' });
     location.reload();
   });
-</script>
-</body>
-</html>`;
+`;
+  return appShell({
+    title: 'Title workspace',
+    heading: 'Title workspace',
+    description: 'Track every title order from intake to completion.',
+    active: 'worklist',
+    content,
+    script,
+  });
 };
 
-const importPage = () => `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Import title orders</title>
-<style>
-  :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: #f6f7f9; color: #16181d; }
-  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
-  h1 { font-size: 1.6rem; margin: 0 0 4px; }
-  h2 { font-size: 1rem; margin: 0 0 12px; }
-  p { line-height: 1.5; }
-  .lede { margin: 0 0 20px; color: #4a5160; }
-  section { background: #fff; border: 1px solid #dde1e7; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
-  pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f6f7f9; padding: 12px; border-radius: 6px; font-size: .8rem; }
-  form { display: grid; gap: 12px; }
-  label { display: grid; gap: 4px; font-size: .85rem; color: #4a5160; }
-  textarea { font: inherit; padding: 10px; border: 1px solid #c6ccd6; border-radius: 6px; width: 100%; min-width: 0; resize: vertical; background: #fff; color: inherit; }
-  button { font: inherit; padding: 8px 12px; border: 0; border-radius: 6px; background: #1f5eff; color: #fff; cursor: pointer; justify-self: start; }
-  .error { min-height: 1.2em; margin: 0; color: #b42318; }
-</style>
-</head>
-<body>
-<main>
-  <h1>Import title orders</h1>
-  <p class="lede">Add every order in one CSV, or fix the row named in the error.</p>
-  <section>
+const importPage = () => appShell({
+  title: 'Import title orders',
+  heading: 'Import title orders',
+  description: 'Add every order in one CSV, or fix the row named in the error.',
+  active: 'import',
+  content: `
+  <section class="card">
     <h2>CSV template</h2>
     <p>Use this header and one order per row.</p>
     <pre id="csv-template">${CSV_TEMPLATE}</pre>
     <p>Property and county are required. Transaction type is purchase or refinance. Amounts are numbers of 0 or more. Closing date uses YYYY-MM-DD. Leave optional fields blank.</p>
   </section>
-  <section>
-    <form id="import-form">
-      <label for="csv">CSV orders</label>
-      <textarea id="csv" name="csv" rows="10" required>${CSV_TEMPLATE}</textarea>
+  <section class="card">
+    <form id="import-form" class="form-grid">
+      <label class="wide" for="csv">CSV orders</label>
+      <textarea class="wide" id="csv" name="csv" rows="10" required>${CSV_TEMPLATE}</textarea>
       <button type="submit">Import orders</button>
-      <p class="error" id="error" role="status"></p>
+      <p class="error" id="error" role="status" aria-live="polite"></p>
     </form>
   </section>
-  <p><a href="/">Back to title orders</a></p>
-</main>
-<script>
+  <a class="back" href="/">← All title orders</a>
+`,
+  script: `
   const form = document.getElementById('import-form');
   const error = document.getElementById('error');
   form.addEventListener('submit', async (event) => {
@@ -444,9 +332,16 @@ const importPage = () => `<!doctype html>
     const body = await response.json().catch(() => ({}));
     error.textContent = body.error ?? 'Check the CSV, then import again.';
   });
-</script>
-</body>
-</html>`;
+`,
+});
+
+const notFoundPage = () => appShell({
+  title: 'Page not found',
+  heading: 'Page not found',
+  description: 'That page does not exist. Return to the worklist to choose an order.',
+  active: 'worklist',
+  content: '<section class="empty-state"><p>No title order or page matches this address.</p><a class="button" href="/">Back to title orders</a></section>',
+});
 
 const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? '/', 'http://127.0.0.1');
@@ -467,8 +362,8 @@ const server = createServer(async (request, response) => {
   if (request.method === 'GET' && detail) {
     const title = store.get(detail[1]);
     if (!title) {
-      response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
-      response.end('Not found\n');
+      response.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
+      response.end(notFoundPage());
       return;
     }
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -527,8 +422,8 @@ const server = createServer(async (request, response) => {
     return sendJson(response, 200, { title });
   }
   if (path.startsWith('/api/')) return sendJson(response, 404, { error: 'Not found.' });
-  response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
-  response.end('Not found\n');
+  response.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
+  response.end(notFoundPage());
 });
 
 server.listen(port, '0.0.0.0', () => {

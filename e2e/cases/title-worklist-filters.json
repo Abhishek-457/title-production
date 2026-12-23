@@ -2,7 +2,7 @@
   "id": "title-worklist-filters",
   "title": "The title worklist filters saved orders by stage, county, closing window and text",
   "description": "Real API writes exercise individual and combined worklist filters, validation, empty results, refreshed statuses and the expanding five-row list.",
-  "tags": [],
+  "tags": ["ui"],
   "target": "any",
   "required": false,
   "secrets": [],
@@ -96,6 +96,18 @@
       "name": "a full filtered workload stays capped at five rows with an expanding count",
       "run": "node -e 'const b=process.env.TARGET_URL;(async()=>{for(let i=0;i<5;i++){const r=await fetch(new URL(\"/api/titles\",b),{method:\"POST\",headers:{\"content-type\":\"application/json\"},body:JSON.stringify({property:`GY9 Cap ${i}`,county:\"GY9Filter\",closingDate:\"2026-12-30\"})});if(!r.ok)throw Error(\"cap create\")};const all=(await(await fetch(new URL(\"/api/titles\",b))).json()).titles.filter(t=>t.county===\"GY9Filter\");const r=await fetch(new URL(\"/?county=GY9Filter\",b));const h=await r.text();const shown=/<ul class=\"orders\" id=\"orders-list\">([\\s\\S]*?)<\\/ul>/.exec(h);const hidden=/<template id=\"more-orders\">([\\s\\S]*?)<\\/template>/.exec(h);const n=s=>(s.match(/<li class=\"order\">/g)||[]).length;if(!shown||!hidden||n(shown[1])!==5||n(hidden[1])!==all.length-5||!h.includes(`Show ${all.length-5} more`)||!h.includes(\"id=\\\"toggle-orders\\\"\"))throw Error(\"cap\");})().catch(e=>{console.error(e);process.exit(1)})'",
       "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "the responsive filter journey and worklist are captured at 390px",
+      "run": "UI_WIDTH=390 node browser-tests/title-worklist-filters.mjs",
+      "timeoutSeconds": 180
+    },
+    {
+      "kind": "command",
+      "name": "the responsive filter journey and worklist are captured at 1280px",
+      "run": "UI_WIDTH=1280 node browser-tests/title-worklist-filters.mjs",
+      "timeoutSeconds": 180
     }
   ]
 }
