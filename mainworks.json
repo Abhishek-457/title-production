@@ -19,9 +19,25 @@
   },
   "e2e": {
     "serve": {
-      "command": "node -e \"const fs=require('fs');require('http').createServer((request,response)=>{response.setHeader('content-type','application/json');response.end(fs.readFileSync(fs.existsSync('mainworks.json')?'mainworks.json':'graphyard.json'))}).listen(43911,'127.0.0.1')\"",
-      "url": "http://127.0.0.1:43911/",
-      "readySeconds": 60
+      "command": "node server.mjs",
+      "url": "http://127.0.0.1:{port}/",
+      "readySeconds": 30
     }
-  }
+  },
+  "featureMap": [
+    {
+      "name": "Title workbench",
+      "url": "/",
+      "traps": [
+        "Title orders are kept in memory and reset when the server restarts."
+      ]
+    },
+    {
+      "name": "Title orders API",
+      "url": "/api/titles",
+      "traps": [
+        "An order needs a property and a county; anything else answers 400."
+      ]
+    }
+  ]
 }

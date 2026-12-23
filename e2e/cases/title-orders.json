@@ -1,0 +1,65 @@
+{
+  "id": "title-orders",
+  "title": "Title orders are added, completed and listed",
+  "description": "The title workbench stores an order, refuses an incomplete one, completes it and lists it.",
+  "tags": [],
+  "target": "any",
+  "required": false,
+  "secrets": [],
+  "steps": [
+    {
+      "kind": "http",
+      "name": "the app answers health",
+      "method": "GET",
+      "path": "/healthz",
+      "status": 200,
+      "expect": [{ "path": "ok", "equals": true }]
+    },
+    {
+      "kind": "http",
+      "name": "an order is added",
+      "method": "POST",
+      "path": "/api/titles",
+      "body": { "property": "120 Main St", "county": "Travis" },
+      "status": 201,
+      "expect": [
+        { "path": "title.status", "equals": "open" },
+        { "path": "title.property", "equals": "120 Main St" }
+      ],
+      "save": { "id": "title.id" }
+    },
+    {
+      "kind": "http",
+      "name": "the order is readable",
+      "method": "GET",
+      "path": "/api/titles/{{id}}",
+      "status": 200,
+      "expect": [{ "path": "title.county", "equals": "Travis" }]
+    },
+    {
+      "kind": "http",
+      "name": "an incomplete order is refused",
+      "method": "POST",
+      "path": "/api/titles",
+      "body": { "county": "Travis" },
+      "status": 400,
+      "expect": [{ "path": "error", "equals": "Add a property and county." }]
+    },
+    {
+      "kind": "http",
+      "name": "the order is completed",
+      "method": "POST",
+      "path": "/api/titles/{{id}}/complete",
+      "status": 200,
+      "expect": [{ "path": "title.status", "equals": "complete" }]
+    },
+    {
+      "kind": "http",
+      "name": "the completed order is listed",
+      "method": "GET",
+      "path": "/api/titles",
+      "status": 200,
+      "expect": [{ "path": "titles", "includes": { "id": "{{id}}", "status": "complete" } }]
+    }
+  ]
+}
