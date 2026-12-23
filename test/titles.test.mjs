@@ -1,9 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { openTitleStore } from '../src/titles.mjs';
+
+const execFileAsync = promisify(execFile);
 
 const temporaryFile = async (t, name = 'titles.json') => {
   const directory = await mkdtemp(join(tmpdir(), 'title-order-store-'));
@@ -184,4 +189,65 @@ test('unit:title-order-pipeline supports inverse stages and logs legacy completi
   assert.equal(saved.activity.at(-1).note, null);
   assert.equal(new Date(saved.activity.at(-1).at).toISOString(), saved.activity.at(-1).at);
   assert.equal(store.changeStatus('T-999', 'search'), null);
+test('unit:e2e-title-order-intake-pinned joins TARGET_URL and /api/titles and keeps the cap and expanding-count assertions', { timeout: 60_000 }, async (t) => {
+  const caseFile = JSON.parse(await readFile(new URL('../e2e/cases/title-order-intake.json', import.meta.url), 'utf8'));
+  const capStep = caseFile.steps.find((step) => step.kind === 'command' && step.name.includes('caps a list over five rows'));
+  assert.ok(capStep, 'title-order-intake has a worklist-cap command step');
+
+  const titles = [];
+  let htmlOptions = {};
+  const server = createServer((request, response) => {
+    if (request.method === 'GET' && request.url === '/api/titles') {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ titles, open: titles.length }));
+      return;
+    }
+    if (request.method === 'POST' && request.url === '/api/titles') {
+      let raw = '';
+      request.on('data', (chunk) => { raw += chunk; });
+      request.on('end', () => {
+        const body = JSON.parse(raw);
+        const title = { id: `T-${titles.length + 1}`, fileNumber: `TP-${String(titles.length + 1).padStart(4, '0')}`, status: 'open', ...body };
+        titles.push(title);
+        response.writeHead(201, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ title }));
+      });
+      return;
+    }
+    if (request.method === 'GET' && request.url === '/') {
+      const rows = (list) => list.map((title) => `<li class="order">${title.property}</li>`).join('');
+      const shown = titles.slice(0, htmlOptions.cap ?? 5);
+      const more = titles.slice(shown.length);
+      const label = htmlOptions.label ?? `Show ${more.length} more`;
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      response.end(`<ul class="orders" id="orders-list">${rows(shown)}</ul>${more.length ? `<template id="more-orders">${rows(more)}</template><button>${label}</button>` : ''}`);
+      return;
+    }
+    response.writeHead(404, { 'content-type': 'text/plain' });
+    response.end('Not found');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections?.(); server.close(() => resolve()); }));
+  const { port } = server.address();
+  const origin = `http://127.0.0.1:${port}`;
+  const runCap = (targetUrl) => execFileAsync('/bin/sh', ['-c', capStep.run], { env: { ...process.env, TARGET_URL: targetUrl }, timeout: 30_000 });
+
+  for (const targetUrl of [origin, `${origin}/`]) {
+    titles.length = 0;
+    htmlOptions = {};
+    await runCap(targetUrl);
+    assert.equal(titles.length, 6, `the command fills the worklist to six orders for ${targetUrl}`);
+  }
+
+  titles.length = 0;
+  htmlOptions = { cap: 6 };
+  const uncapped = await runCap(origin).then(() => null, (error) => error);
+  assert.ok(uncapped, 'the command fails when six rows are shown instead of five');
+  assert.equal(uncapped.code, 1);
+
+  titles.length = 0;
+  htmlOptions = { label: 'Show 2 more' };
+  const wrongCount = await runCap(origin).then(() => null, (error) => error);
+  assert.ok(wrongCount, 'the command fails when the expanding count is wrong');
+  assert.equal(wrongCount.code, 1);
 });
