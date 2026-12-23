@@ -189,6 +189,8 @@ test('unit:title-order-pipeline supports inverse stages and logs legacy completi
   assert.equal(saved.activity.at(-1).note, null);
   assert.equal(new Date(saved.activity.at(-1).at).toISOString(), saved.activity.at(-1).at);
   assert.equal(store.changeStatus('T-999', 'search'), null);
+});
+
 test('unit:e2e-title-order-intake-pinned joins TARGET_URL and /api/titles and keeps the cap and expanding-count assertions', { timeout: 60_000 }, async (t) => {
   const caseFile = JSON.parse(await readFile(new URL('../e2e/cases/title-order-intake.json', import.meta.url), 'utf8'));
   const capStep = caseFile.steps.find((step) => step.kind === 'command' && step.name.includes('caps a list over five rows'));

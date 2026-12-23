@@ -103,9 +103,18 @@
       "timeoutSeconds": 30
     },
     {
+      "kind": "http",
+      "name": "a valid inverse transition adds a sixth activity entry",
+      "method": "POST",
+      "path": "/api/titles/{{id}}/status",
+      "body": { "status": "open", "note": "Reopened for correction" },
+      "status": 200,
+      "expect": [{ "path": "title.status", "equals": "open" }, { "path": "title.activity", "includes": { "status": "open", "note": "Reopened for correction" } }]
+    },
+    {
       "kind": "command",
-      "name": "the order detail page shows the final status and every activity note",
-      "run": "node -e 'fetch(process.env.TARGET_URL + (process.env.TARGET_URL.endsWith(\"/\") ? \"\" : \"/\") + \"titles/{{id}}\").then(async (r) => { const html = await r.text(); const text = [\"Complete\", \"County search ordered\", \"Examination started\", \"Lien release requested\", \"All requirements cleared\", \"Commitment issued\"]; if (!r.ok || !text.every((value) => html.includes(value))) process.exit(1); })'",
+      "name": "the order detail page caps six activity entries at five with a count that expands",
+      "run": "node -e 'fetch(process.env.TARGET_URL + (process.env.TARGET_URL.endsWith(\"/\") ? \"\" : \"/\") + \"titles/{{id}}\").then(async (r) => { const html = await r.text(); const shown = /<ul class=\"activity\" id=\"activity-list\">([\\s\\S]*?)<\\/ul>/.exec(html); const hidden = /<template id=\"more-activity\">([\\s\\S]*?)<\\/template>/.exec(html); const rows = (part) => (part.match(/<li class=\"activity-entry\">/g) || []).length; const text = [\"Open\", \"County search ordered\", \"Examination started\", \"Lien release requested\", \"All requirements cleared\", \"Commitment issued\", \"Reopened for correction\"]; if (!r.ok || !shown || !hidden || rows(shown[1]) !== 5 || rows(hidden[1]) !== 1 || !html.includes(\"Show 1 more\") || !html.includes(\"id=\\\"toggle-activity\\\"\") || !text.every((value) => html.includes(value))) process.exit(1); })'",
       "timeoutSeconds": 30
     }
   ]

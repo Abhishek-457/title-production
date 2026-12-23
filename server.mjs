@@ -37,9 +37,13 @@ const orderRow = (title) => `<li class="order">
 </li>`;
 
 const detailRow = (label, value) => `<div><dt>${escape(label)}</dt><dd>${escape(value ?? '—')}</dd></div>`;
+const activityRow = (entry) => `<li class="activity-entry"><div class="activity-meta"><strong>${escape(transactionLabel(entry.status))}</strong><time datetime="${escape(entry.at)}">${escape(entry.at)}</time></div>${entry.note ? `<p class="note">${escape(entry.note)}</p>` : ''}</li>`;
 
 const detailPage = (title) => {
   const activity = (title.activity ?? []).slice().reverse();
+  const rows = activity.slice(0, 5).map(activityRow).join('\n');
+  const moreRows = activity.slice(5).map(activityRow).join('\n');
+  const more = activity.length - 5;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -63,6 +67,7 @@ const detailPage = (title) => {
   label { display: grid; gap: 4px; font-size: .85rem; color: #4a5160; }
   input, select { font: inherit; padding: 8px 10px; border: 1px solid #c6ccd6; border-radius: 6px; width: 100%; min-width: 0; background: #fff; color: inherit; }
   button { font: inherit; padding: 8px 12px; border: 0; border-radius: 6px; background: #1f5eff; color: #fff; cursor: pointer; justify-self: start; }
+  button.text-button { background: none; color: #1f5eff; padding: 8px 0; }
   dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin: 0; }
   dl div { min-width: 0; }
   dt { color: #4a5160; font-size: .85rem; margin-bottom: 4px; }
@@ -109,7 +114,8 @@ const detailPage = (title) => {
   </section>
   <section>
     <h2>Activity</h2>
-    ${activity.length ? `<ul>${activity.map((entry) => `<li><div class="activity-meta"><strong>${escape(transactionLabel(entry.status))}</strong><time datetime="${escape(entry.at)}">${escape(entry.at)}</time></div>${entry.note ? `<p class="note">${escape(entry.note)}</p>` : ''}</li>`).join('')}</ul>` : '<p class="empty">No activity yet.</p>'}
+    ${activity.length ? `<ul class="activity" id="activity-list">${rows}</ul>${more > 0 ? `<template id="more-activity">${moreRows}</template>
+    <button type="button" class="text-button" id="toggle-activity" aria-expanded="false">Show ${more} more</button>` : ''}` : '<p class="empty">No activity yet.</p>'}
   </section>
 </main>
 <script>
@@ -124,6 +130,22 @@ const detailPage = (title) => {
     const body = await response.json().catch(() => ({}));
     error.textContent = body.error ?? 'Choose a listed status and save again.';
   });
+  const activityList = document.getElementById('activity-list');
+  const moreActivity = document.getElementById('more-activity');
+  const toggleActivity = document.getElementById('toggle-activity');
+  if (toggleActivity) {
+    toggleActivity.addEventListener('click', () => {
+      if (toggleActivity.getAttribute('aria-expanded') === 'true') {
+        while (activityList.children.length > 5) activityList.lastElementChild.remove();
+        toggleActivity.textContent = 'Show ' + moreActivity.content.children.length + ' more';
+        toggleActivity.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      activityList.append(moreActivity.content.cloneNode(true));
+      toggleActivity.textContent = 'Show fewer';
+      toggleActivity.setAttribute('aria-expanded', 'true');
+    });
+  }
 </script>
 </body>
 </html>`;
