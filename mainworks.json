@@ -29,14 +29,16 @@
       "name": "Title workbench",
       "url": "/",
       "traps": [
-        "Title orders are kept in memory and reset when the server restarts."
+        "Title orders are saved in data/titles.json and survive a restart.",
+        "The worklist lists each order with its file number, property and status."
       ]
     },
     {
       "name": "Title orders API",
       "url": "/api/titles",
       "traps": [
-        "An order needs a property and a county; anything else answers 400."
+        "An order needs a property and a county; a missing one answers 400.",
+        "Transaction type is purchase or refinance when given; POST returns a generated fileNumber and status open."
       ]
     }
   ]

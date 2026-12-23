@@ -1,8 +1,8 @@
 import { createServer } from 'node:http';
+import { openTitleStore } from './src/titles.mjs';
 
 const port = Number(process.env.MAINWORKS_E2E_SERVE_PORT || process.env.PORT || 43911);
-const titles = [];
-let nextId = 1;
+const store = openTitleStore();
 
 const sendJson = (response, status, body) => {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
@@ -24,13 +24,18 @@ const escape = (value) => String(value).replace(/[&<>"']/g, (character) => (
 ));
 
 const orderRow = (title) => `<li class="order">
-  <div><strong>${escape(title.property)}</strong><span class="county">${escape(title.county)} County</span></div>
+  <div class="order-main">
+    <span class="file-number">${escape(title.fileNumber ?? '')}</span>
+    <strong>${escape(title.property)}</strong>
+    <span class="meta">${escape(title.county)} County${title.transactionType ? ` · ${escape(title.transactionType)}` : ''}</span>
+  </div>
   ${title.status === 'open'
-    ? `<form class="complete" data-id="${escape(title.id)}"><button type="submit">Mark complete</button></form>`
-    : '<span class="done">Complete</span>'}
+    ? `<div class="order-side"><span class="status open">Open</span><form class="complete" data-id="${escape(title.id)}"><button type="submit">Mark complete</button></form></div>`
+    : '<div class="order-side"><span class="status done">Complete</span></div>'}
 </li>`;
 
 const homePage = () => {
+  const titles = store.list();
   const open = titles.filter((title) => title.status === 'open').length;
   const complete = titles.length - open;
   const rows = titles.map(orderRow).join('\n');
@@ -44,7 +49,7 @@ const homePage = () => {
   :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
   * { box-sizing: border-box; }
   body { margin: 0; background: #f6f7f9; color: #16181d; }
-  main { max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
   h1 { font-size: 1.6rem; margin: 0 0 4px; }
   .lede { margin: 0 0 20px; color: #4a5160; }
   .counts { display: flex; gap: 24px; margin: 0 0 24px; font-variant-numeric: tabular-nums; }
@@ -53,17 +58,27 @@ const homePage = () => {
   section { background: #fff; border: 1px solid #dde1e7; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
   h2 { font-size: 1rem; margin: 0 0 12px; }
   form.add { display: grid; gap: 10px; grid-template-columns: 1fr; }
-  label { display: grid; gap: 4px; font-size: .85rem; color: #4a5160; }
-  input { font: inherit; padding: 8px 10px; border: 1px solid #c6ccd6; border-radius: 6px; width: 100%; }
+  label { display: grid; gap: 4px; font-size: .85rem; color: #4a5160; min-width: 0; }
+  input, select { font: inherit; padding: 8px 10px; border: 1px solid #c6ccd6; border-radius: 6px; width: 100%; min-width: 0; background: #fff; color: inherit; }
   button { font: inherit; padding: 8px 12px; border: 0; border-radius: 6px; background: #1f5eff; color: #fff; cursor: pointer; }
+  form.add button { width: 100%; }
   ul.orders { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-  li.order { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; border: 1px solid #e6e9ef; border-radius: 8px; padding: 10px 12px; }
+  li.order { display: flex; flex-wrap: wrap; gap: 8px 12px; justify-content: space-between; align-items: center; border: 1px solid #e6e9ef; border-radius: 8px; padding: 10px 12px; }
+  .order-main { display: grid; gap: 2px; min-width: 0; }
   li.order strong { display: block; overflow-wrap: anywhere; }
-  .county { color: #4a5160; font-size: .85rem; }
-  .done { color: #17733a; font-size: .85rem; }
+  .file-number { color: #1f5eff; font-size: .8rem; font-variant-numeric: tabular-nums; }
+  .meta { color: #4a5160; font-size: .85rem; overflow-wrap: anywhere; }
+  .order-side { display: flex; align-items: center; gap: 8px; }
+  .status { font-size: .85rem; }
+  .status.open { color: #4a5160; }
+  .status.done { color: #17733a; }
   .empty { margin: 0; color: #4a5160; }
   .error { min-height: 1.2em; margin: 8px 0 0; color: #b42318; }
-  @media (min-width: 600px) { form.add { grid-template-columns: 2fr 1fr auto; align-items: end; } }
+  @media (min-width: 600px) {
+    form.add { grid-template-columns: 1fr 1fr; align-items: end; }
+    form.add .wide { grid-column: 1 / -1; }
+    form.add button { width: auto; justify-self: start; }
+  }
 </style>
 </head>
 <body>
@@ -77,9 +92,21 @@ const homePage = () => {
   <section>
     <h2>Add a title order</h2>
     <form class="add" id="add-form">
-      <label>Property address<input name="property" placeholder="120 Main St" required></label>
+      <label class="wide">Property address<input name="property" placeholder="120 Main St" required></label>
       <label>County<input name="county" placeholder="Travis" required></label>
-      <button type="submit">Add order</button>
+      <label>Transaction type
+        <select name="transactionType">
+          <option value="purchase">Purchase</option>
+          <option value="refinance">Refinance</option>
+        </select>
+      </label>
+      <label>Buyer<input name="buyer" placeholder="Maya Chen"></label>
+      <label>Seller<input name="seller" placeholder="Luis Ortega"></label>
+      <label>Lender<input name="lender" placeholder="First Bank"></label>
+      <label>Loan amount<input name="loanAmount" type="number" min="0" step="0.01" inputmode="decimal" placeholder="420000"></label>
+      <label>Sales price<input name="salesPrice" type="number" min="0" step="0.01" inputmode="decimal" placeholder="525000"></label>
+      <label>Closing date<input name="closingDate" type="date"></label>
+      <button type="submit" class="wide">Add order</button>
     </form>
     <p class="error" id="error" role="status"></p>
   </section>
@@ -98,7 +125,7 @@ const homePage = () => {
     const response = await fetch('/api/titles', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
     if (response.ok) { location.reload(); return; }
     const body = await response.json().catch(() => ({}));
-    error.textContent = body.error ?? 'Check the property and county, then add the order again.';
+    error.textContent = body.error ?? 'Check the order details, then add the order again.';
   });
   for (const complete of document.querySelectorAll('form.complete')) {
     complete.addEventListener('submit', async (event) => {
@@ -122,28 +149,25 @@ const server = createServer(async (request, response) => {
   }
   if (request.method === 'GET' && path === '/healthz') return sendJson(response, 200, { ok: true });
   if (request.method === 'GET' && path === '/api/titles') {
+    const titles = store.list();
     return sendJson(response, 200, { titles, open: titles.filter((title) => title.status === 'open').length });
   }
   if (request.method === 'POST' && path === '/api/titles') {
     const body = await readJson(request);
     if (body === null) return sendJson(response, 400, { error: 'Send a JSON body with a property and county.' });
-    const property = typeof body.property === 'string' ? body.property.trim() : '';
-    const county = typeof body.county === 'string' ? body.county.trim() : '';
-    if (!property || !county) return sendJson(response, 400, { error: 'Add a property and county.' });
-    const title = { id: `T-${nextId++}`, property, county, status: 'open' };
-    titles.push(title);
-    return sendJson(response, 201, { title });
+    const created = store.create(body);
+    if (created.error) return sendJson(response, 400, { error: created.error });
+    return sendJson(response, 201, { title: created.title });
   }
   const single = /^\/api\/titles\/([^/]+)$/.exec(path);
   if (request.method === 'GET' && single) {
-    const title = titles.find((entry) => entry.id === single[1]);
+    const title = store.get(single[1]);
     return title ? sendJson(response, 200, { title }) : sendJson(response, 404, { error: 'No title order with that id.' });
   }
   const complete = /^\/api\/titles\/([^/]+)\/complete$/.exec(path);
   if (request.method === 'POST' && complete) {
-    const title = titles.find((entry) => entry.id === complete[1]);
+    const title = store.complete(complete[1]);
     if (!title) return sendJson(response, 404, { error: 'No title order with that id.' });
-    title.status = 'complete';
     return sendJson(response, 200, { title });
   }
   if (path.startsWith('/api/')) return sendJson(response, 404, { error: 'Not found.' });

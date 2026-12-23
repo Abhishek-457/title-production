@@ -1,0 +1,134 @@
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { basename, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const defaultTitlesFile = fileURLToPath(new URL('../data/titles.json', import.meta.url));
+
+const textOrNull = (value) => (typeof value === 'string' ? value.trim() || null : null);
+
+const amountField = (value, label) => {
+  if (value === undefined || value === null || (typeof value === 'string' && value.trim() === '')) return { value: null };
+  if (typeof value !== 'number' && typeof value !== 'string') return { error: `${label} must be a number of 0 or more.` };
+  const amount = typeof value === 'number' ? value : Number(value.trim());
+  if (!Number.isFinite(amount) || amount < 0) return { error: `${label} must be a number of 0 or more.` };
+  return { value: amount };
+};
+
+const dateField = (value) => {
+  if (value === undefined || value === null || (typeof value === 'string' && value.trim() === '')) return { value: null };
+  if (typeof value !== 'string') return { error: 'Closing date must be a date like 2026-12-31.' };
+  const date = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: 'Closing date must be a date like 2026-12-31.' };
+  const parsed = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return { error: 'Closing date must be a date like 2026-12-31.' };
+  return { value: date };
+};
+
+export const validateTitleInput = (input) => {
+  const source = input && typeof input === 'object' ? input : {};
+  const property = typeof source.property === 'string' ? source.property.trim() : '';
+  const county = typeof source.county === 'string' ? source.county.trim() : '';
+  if (!property || !county) return { error: 'Add a property and county.' };
+
+  let transactionType = null;
+  if (source.transactionType !== undefined && source.transactionType !== null && source.transactionType !== '') {
+    if (typeof source.transactionType !== 'string') return { error: 'Transaction type must be purchase or refinance.' };
+    const type = source.transactionType.trim().toLowerCase();
+    if (type) {
+      if (type !== 'purchase' && type !== 'refinance') return { error: 'Transaction type must be purchase or refinance.' };
+      transactionType = type;
+    }
+  }
+
+  const loanAmount = amountField(source.loanAmount, 'Loan amount');
+  if (loanAmount.error) return loanAmount;
+  const salesPrice = amountField(source.salesPrice, 'Sales price');
+  if (salesPrice.error) return salesPrice;
+  const closingDate = dateField(source.closingDate);
+  if (closingDate.error) return closingDate;
+
+  return {
+    property,
+    county,
+    transactionType,
+    buyer: textOrNull(source.buyer),
+    seller: textOrNull(source.seller),
+    lender: textOrNull(source.lender),
+    loanAmount: loanAmount.value,
+    salesPrice: salesPrice.value,
+    closingDate: closingDate.value,
+  };
+};
+
+const readTitles = (filePath) => {
+  let raw;
+  try {
+    raw = readFileSync(filePath, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+  if (!raw.trim()) return [];
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(`${basename(filePath)} is not valid JSON. Restore or remove it before starting.`);
+  }
+  if (!Array.isArray(parsed)) throw new Error(`${basename(filePath)} must contain a JSON array of title orders.`);
+  return parsed;
+};
+
+const highestNumber = (values, pattern) => values.reduce((highest, value) => {
+  const match = typeof value === 'string' ? pattern.exec(value) : null;
+  return match ? Math.max(highest, Number(match[1])) : highest;
+}, 0);
+
+export const openTitleStore = (filePath = defaultTitlesFile) => {
+  const titles = readTitles(filePath);
+
+  const nextId = () => `T-${highestNumber(titles.map((title) => title?.id), /^T-(\d+)$/) + 1}`;
+  const nextFileNumber = () => `TP-${String(highestNumber(titles.map((title) => title?.fileNumber), /^TP-(\d+)$/) + 1).padStart(4, '0')}`;
+
+  const persist = () => {
+    mkdirSync(dirname(filePath), { recursive: true });
+    const temporary = `${filePath}.${process.pid}.tmp`;
+    writeFileSync(temporary, `${JSON.stringify(titles, null, 2)}\n`, 'utf8');
+    renameSync(temporary, filePath);
+  };
+
+  return {
+    list: () => titles.slice(),
+    get: (id) => titles.find((title) => title?.id === id) ?? null,
+    create: (input) => {
+      const validated = validateTitleInput(input);
+      if (validated.error) return { error: validated.error };
+      const title = {
+        id: nextId(),
+        fileNumber: nextFileNumber(),
+        property: validated.property,
+        county: validated.county,
+        transactionType: validated.transactionType,
+        buyer: validated.buyer,
+        seller: validated.seller,
+        lender: validated.lender,
+        loanAmount: validated.loanAmount,
+        salesPrice: validated.salesPrice,
+        closingDate: validated.closingDate,
+        status: 'open',
+      };
+      titles.push(title);
+      persist();
+      return { title };
+    },
+    complete: (id) => {
+      const title = titles.find((entry) => entry?.id === id);
+      if (!title) return null;
+      if (title.status !== 'complete') {
+        title.status = 'complete';
+        persist();
+      }
+      return title;
+    },
+  };
+};
