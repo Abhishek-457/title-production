@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 export const defaultTitlesFile = fileURLToPath(new URL('../data/titles.json', import.meta.url));
 
 const textOrNull = (value) => (typeof value === 'string' ? value.trim() || null : null);
+export const titleStatuses = ['open', 'search', 'exam', 'curative', 'clear', 'complete'];
 
 const amountField = (value, label) => {
   if (value === undefined || value === null || (typeof value === 'string' && value.trim() === '')) return { value: null };
@@ -97,6 +98,19 @@ export const openTitleStore = (filePath = defaultTitlesFile) => {
     renameSync(temporary, filePath);
   };
 
+  const changeStatus = (id, status, note) => {
+    const title = titles.find((entry) => entry?.id === id);
+    if (!title) return null;
+    if (!titleStatuses.includes(status)) return { error: `Unknown status. Choose ${titleStatuses.join(', ')}.` };
+    if (title.status !== status) {
+      title.status = status;
+      title.activity ??= [];
+      title.activity.push({ status, at: new Date().toISOString(), note: textOrNull(note) });
+      persist();
+    }
+    return { title };
+  };
+
   return {
     list: () => titles.slice(),
     get: (id) => titles.find((title) => title?.id === id) ?? null,
@@ -116,19 +130,13 @@ export const openTitleStore = (filePath = defaultTitlesFile) => {
         salesPrice: validated.salesPrice,
         closingDate: validated.closingDate,
         status: 'open',
+        activity: [],
       };
       titles.push(title);
       persist();
       return { title };
     },
-    complete: (id) => {
-      const title = titles.find((entry) => entry?.id === id);
-      if (!title) return null;
-      if (title.status !== 'complete') {
-        title.status = 'complete';
-        persist();
-      }
-      return title;
-    },
+    changeStatus,
+    complete: (id) => changeStatus(id, 'complete')?.title ?? null,
   };
 };
