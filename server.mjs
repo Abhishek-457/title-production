@@ -136,12 +136,12 @@ const server = createServer(async (request, response) => {
   }
   const single = /^\/api\/titles\/([^/]+)$/.exec(path);
   if (request.method === 'GET' && single) {
-    const title = titles.find((entry) => entry.id === decodeURIComponent(single[1]));
+    const title = titles.find((entry) => entry.id === single[1]);
     return title ? sendJson(response, 200, { title }) : sendJson(response, 404, { error: 'No title order with that id.' });
   }
   const complete = /^\/api\/titles\/([^/]+)\/complete$/.exec(path);
   if (request.method === 'POST' && complete) {
-    const title = titles.find((entry) => entry.id === decodeURIComponent(complete[1]));
+    const title = titles.find((entry) => entry.id === complete[1]);
     if (!title) return sendJson(response, 404, { error: 'No title order with that id.' });
     title.status = 'complete';
     return sendJson(response, 200, { title });
