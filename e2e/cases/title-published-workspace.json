@@ -1,0 +1,24 @@
+{
+  "id": "title-published-workspace",
+  "title": "The published workspace serves its workbench and exact revision",
+  "description": "The title workbench remains available while /healthz names the exact candidate served.",
+  "tags": [],
+  "target": "any",
+  "required": false,
+  "secrets": [],
+  "steps": [
+    {
+      "kind": "http",
+      "name": "the workbench is served",
+      "method": "GET",
+      "path": "/",
+      "status": 200
+    },
+    {
+      "kind": "command",
+      "name": "health names the exact served candidate",
+      "run": "node --input-type=module -e \"const expected = process.argv[1]; const response = await fetch(new URL('/healthz', process.argv[2])); const body = await response.json(); if (response.status !== 200 || body.ok !== true || body.commit !== expected) process.exit(1);\" \"$(git rev-parse HEAD)\" \"$TARGET_URL\"",
+      "timeoutSeconds": 30
+    }
+  ]
+}

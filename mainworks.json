@@ -1,4 +1,8 @@
 {
+  "app": {
+    "url": "http://46.62.145.182:43911/",
+    "healthUrl": "http://46.62.145.182:43911/healthz"
+  },
   "delivery": {
     "mode": "local",
     "mergeGate": {
@@ -8,8 +12,8 @@
     "candidateSchedule": "0 */6 * * *",
     "deploy": {
       "adapter": "command",
-      "uat": null,
-      "production": null
+      "uat": "MAINWORKS_SERVED_COMMIT=\"$MAINWORKS_CANDIDATE_SHA\" node scripts/deploy.mjs",
+      "production": "MAINWORKS_SERVED_COMMIT=\"$MAINWORKS_CANDIDATE_SHA\" node scripts/deploy.mjs"
     },
     "previews": "local",
     "candidateMaxChanges": 5,
@@ -19,7 +23,7 @@
   },
   "e2e": {
     "serve": {
-      "command": "node server.mjs",
+      "command": "MAINWORKS_SERVED_COMMIT=\"$(git rev-parse HEAD)\" npm start",
       "url": "http://127.0.0.1:{port}/",
       "readySeconds": 30
     }
