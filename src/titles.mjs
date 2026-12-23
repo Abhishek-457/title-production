@@ -122,6 +122,26 @@ export const openTitleStore = (filePath = defaultTitlesFile) => {
     return { title };
   };
 
+  const addDocument = (id, name) => {
+    const title = titles.find((entry) => entry?.id === id);
+    if (!title) return null;
+    if (typeof name !== 'string' || !name.trim()) return { error: 'Add a document name.' };
+    title.documents ??= [];
+    title.documents.push({ name: name.trim(), status: 'missing', receivedAt: null });
+    persist();
+    return { title };
+  };
+
+  const receiveDocument = (id, index) => {
+    const title = titles.find((entry) => entry?.id === id);
+    const document = title?.documents?.[index];
+    if (!document) return null;
+    document.status = 'received';
+    document.receivedAt = new Date().toISOString();
+    persist();
+    return { title };
+  };
+
   return {
     list: () => titles.slice(),
     get: (id) => titles.find((title) => title?.id === id) ?? null,
@@ -158,6 +178,7 @@ export const openTitleStore = (filePath = defaultTitlesFile) => {
         closingDate: validated.closingDate,
         status: 'open',
         activity: [],
+        documents: [],
       };
       titles.push(title);
       persist();
@@ -165,5 +186,7 @@ export const openTitleStore = (filePath = defaultTitlesFile) => {
     },
     changeStatus,
     complete: (id) => changeStatus(id, 'complete')?.title ?? null,
+    addDocument,
+    receiveDocument,
   };
 };
