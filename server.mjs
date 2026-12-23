@@ -188,23 +188,6 @@ const homePage = (query = {}) => {
     <div><strong>${complete}</strong><span>complete</span></div>
   </div>
   <div class="home-layout">
-    <section class="card" id="title-orders">
-      <h2>Title orders</h2>
-      <details class="filter-panel"${hasFilters || validated.error ? ' open' : ''}>
-        <summary>Filter title orders</summary>
-        <form class="form-grid filters" method="get" action="/">
-          <label>Status<select name="status"><option value="">All statuses</option>${statusOptions}${invalidStatus}</select></label>
-          <label>County<input name="county" value="${escape(submitted('county'))}"></label>
-          <label>Closing before<input name="closingBefore" type="date" value="${escape(submitted('closingBefore'))}"></label>
-          <label>File number or property<input name="q" value="${escape(submitted('q'))}"></label>
-          <div class="filter-actions wide"><button type="submit">Apply filters</button>${hasFilters ? '<a class="button secondary" href="/">Clear filters</a>' : ''}</div>
-        </form>
-        ${validated.error ? `<p class="error" id="filter-error" role="alert">${escape(validated.error)}</p>` : ''}
-      </details>
-      <p class="import-action"><a href="/import">Import orders from CSV</a></p>
-      ${rows ? `<ul class="orders" id="orders-list">${rows}</ul>${more > 0 ? `<template id="more-orders">${moreRows}</template>
-      <button type="button" class="text-button" id="toggle-orders" aria-expanded="false">Show ${more} more</button>` : ''}` : `<div class="empty-state"><p>${hasFilters ? 'No title orders match these filters.' : 'No title orders yet. Add the first order to start the worklist.'}</p>${hasFilters ? '' : '<a class="button" href="#new-order">Add a title order</a>'}</div>`}
-    </section>
     <section class="card" id="new-order">
       <h2>Add a title order</h2>
       <form class="form-grid add" id="add-form">
@@ -227,6 +210,23 @@ const homePage = (query = {}) => {
       </form>
       <p class="error" id="error" role="status" aria-live="polite"></p>
       <div class="duplicates" id="duplicates" hidden></div>
+    </section>
+    <section class="card" id="title-orders">
+      <h2>Title orders</h2>
+      <details class="filter-panel"${hasFilters || validated.error ? ' open' : ''}>
+        <summary>Filter title orders</summary>
+        <form class="form-grid filters" method="get" action="/">
+          <label>Status<select name="status"><option value="">All statuses</option>${statusOptions}${invalidStatus}</select></label>
+          <label>County<input name="county" value="${escape(submitted('county'))}"></label>
+          <label>Closing before<input name="closingBefore" type="date" value="${escape(submitted('closingBefore'))}"></label>
+          <label>File number or property<input name="q" value="${escape(submitted('q'))}"></label>
+          <div class="filter-actions wide"><button type="submit">Apply filters</button>${hasFilters ? '<a class="button secondary" href="/">Clear filters</a>' : ''}</div>
+        </form>
+        ${validated.error ? `<p class="error" id="filter-error" role="alert">${escape(validated.error)}</p>` : ''}
+      </details>
+      <p class="import-action"><a href="/import">Import orders from CSV</a></p>
+      ${rows ? `<ul class="orders" id="orders-list">${rows}</ul>${more > 0 ? `<template id="more-orders">${moreRows}</template>
+      <button type="button" class="text-button" id="toggle-orders" aria-expanded="false">Show ${more} more</button>` : ''}` : `<div class="empty-state"><p>${hasFilters ? 'No title orders match these filters.' : 'No title orders yet. Add the first order to start the worklist.'}</p>${hasFilters ? '' : '<a class="button" href="#new-order">Add a title order</a>'}</div>`}
     </section>
   </div>
 `;

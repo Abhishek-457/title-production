@@ -138,6 +138,7 @@ h3 { font-size: var(--font-size-body); }
 
 .home-layout { display: grid; align-items: start; gap: var(--space-6); }
 .home-layout > .card { margin-bottom: 0; }
+.home-layout > #title-orders { order: -1; }
 .card, #documents {
   min-width: 0;
   margin-bottom: var(--space-6);
