@@ -29,8 +29,8 @@
     },
     {
       "kind": "command",
-      "name": "an order with no source shows an empty state and order link",
-      "run": "node --input-type=module -e \"const root = new URL(process.env.TARGET_URL); const county = 'Empty' + Date.now() + '-' + Math.random().toString(16).slice(2); const response = await fetch(new URL('/api/titles', root), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ property: '2 Proof Lane', county }) }); const { title } = await response.json(); const detail = await (await fetch(new URL('/titles/' + title.id, root))).text(); const section = /<section>\\s*<h2>County sources<\\/h2>[\\s\\S]*?<\\/section>/.exec(detail); if (!response.ok || !section || !section[0].includes('No sources saved for ' + county + ' County yet.') || !section[0].includes('<a class=\\\"back\\\" href=\\\"/titles/' + title.id + '\\\">Back to order</a>')) process.exit(1);\"",
+      "name": "an order with no source shows an empty state and add-source link",
+      "run": "node --input-type=module -e \"const root = new URL(process.env.TARGET_URL); const county = 'Empty' + Date.now() + '-' + Math.random().toString(16).slice(2); const response = await fetch(new URL('/api/titles', root), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ property: '2 Proof Lane', county }) }); const { title } = await response.json(); const detail = await (await fetch(new URL('/titles/' + title.id, root))).text(); const section = /<section>\\s*<h2>County sources<\\/h2>[\\s\\S]*?<\\/section>/.exec(detail); if (!response.ok || !section || !section[0].includes('No sources saved for ' + county + ' County yet.') || !section[0].includes('<a class=\\\"next-action\\\" href=\\\"/counties?county=' + county + '\\\">Add a source for ' + county + ' County</a>') || section[0].includes('Back to order')) process.exit(1);\"",
       "timeoutSeconds": 30
     },
     {

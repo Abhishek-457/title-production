@@ -58,6 +58,7 @@ const detailPage = (title, sources) => {
     ${source.retrievalGuidance ? `<p class="guidance">${escape(source.retrievalGuidance)}</p>` : ''}
   </li>`).join('\n');
   const moreSources = sources.length - 5;
+  const countyDirectoryHref = `/counties?county=${encodeURIComponent(title.county)}`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -99,6 +100,8 @@ const detailPage = (title, sources) => {
   li.source:first-child { border-top: 0; padding-top: 0; }
   li.source p { margin: 4px 0 0; color: #4a5160; overflow-wrap: anywhere; }
   li.source .guidance { color: #16181d; }
+  .source-manage { margin: 12px 0 0; }
+  .next-action { display: inline-block; margin-top: 8px; }
   @media (min-width: 600px) { form { grid-template-columns: 1fr 1fr auto; align-items: end; } .error { grid-column: 1 / -1; } }
 </style>
 </head>
@@ -134,8 +137,8 @@ const detailPage = (title, sources) => {
   <section>
     <h2>County sources</h2>
     ${sources.length ? `<ul class="sources" id="county-source-list">${sourceRows}</ul>${moreSources > 0 ? `<template id="more-county-sources">${moreSourceRows}</template>
-    <button type="button" class="text-button" id="toggle-county-sources" aria-expanded="false">Show ${moreSources} more</button>` : ''}` : `<p class="empty">No sources saved for ${escape(title.county)} County yet.</p>
-    <a class="back" href="/titles/${escape(title.id)}">Back to order</a>`}
+    <button type="button" class="text-button" id="toggle-county-sources" aria-expanded="false">Show ${moreSources} more</button>` : ''}<p class="source-manage"><a href="${escape(countyDirectoryHref)}">Manage ${escape(title.county)} County sources</a></p>` : `<p class="empty">No sources saved for ${escape(title.county)} County yet.</p>
+    <a class="next-action" href="${escape(countyDirectoryHref)}">Add a source for ${escape(title.county)} County</a>`}
   </section>
   <section>
     <h2>Activity</h2>
@@ -201,8 +204,12 @@ const countySourceRow = (source) => `<li class="directory-source">
   </div>
 </li>`;
 
-const countyPage = (county = '') => {
-  const sources = countySources.list(county);
+const countyPage = (county = '', savedName = '') => {
+  const matching = countySources.list(county);
+  const saved = savedName
+    ? matching.find((source) => source.name.toLowerCase() === savedName.trim().toLowerCase())
+    : null;
+  const sources = saved ? [saved, ...matching.filter((source) => source !== saved)] : matching;
   const rows = sources.slice(0, 5).map(countySourceRow).join('\n');
   const moreRows = sources.slice(5).map(countySourceRow).join('\n');
   const more = sources.length - 5;
@@ -227,6 +234,11 @@ const countyPage = (county = '') => {
   input { font: inherit; padding: 8px 10px; border: 1px solid #c6ccd6; border-radius: 6px; width: 100%; min-width: 0; background: #fff; color: inherit; }
   button { font: inherit; padding: 8px 12px; border: 0; border-radius: 6px; background: #1f5eff; color: #fff; cursor: pointer; }
   button.text-button { background: none; color: #1f5eff; padding: 8px 0; }
+  form.filter { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-bottom: 12px; }
+  form.filter label { flex: 1 1 180px; }
+  form.filter button { width: auto; }
+  .clear-filter { align-self: center; }
+  .confirmation { margin: 0 0 12px; color: #17733a; font-weight: 600; }
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
   .directory-source { border-top: 1px solid #e6e9ef; padding-top: 12px; }
   .directory-source:first-child { border-top: 0; padding-top: 0; }
@@ -257,8 +269,14 @@ const countyPage = (county = '') => {
   </section>
   <section>
     <h2>${county ? `${escape(county)} County sources` : 'All sources'}</h2>
+    <form class="filter" method="get" action="/counties">
+      <label>County filter<input name="county" value="${escape(county)}" placeholder="Travis"></label>
+      <button type="submit">Filter</button>
+      ${county ? '<a class="clear-filter" href="/counties">Clear</a>' : ''}
+    </form>
+    ${saved ? `<p class="confirmation" id="source-saved" role="status">Saved ${escape(saved.name)} for ${escape(saved.county)} County.</p>` : ''}
     ${rows ? `<ul class="sources" id="directory-source-list">${rows}</ul>${more > 0 ? `<template id="more-directory-sources">${moreRows}</template>
-    <button type="button" class="text-button" id="toggle-directory-sources" aria-expanded="false">Show ${more} more</button>` : ''}` : '<p class="empty">No sources saved for this county yet.</p>'}
+    <button type="button" class="text-button" id="toggle-directory-sources" aria-expanded="false">Show ${more} more</button>` : ''}` : `<p class="empty">${county ? 'No sources saved for this county yet.' : 'No county sources yet. Add the first source above.'}</p>`}
   </section>
 </main>
 <script>
@@ -268,8 +286,11 @@ const countyPage = (county = '') => {
     event.preventDefault();
     error.textContent = '';
     const response = await fetch('/api/county-sources', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
-    if (response.ok) { location.reload(); return; }
     const body = await response.json().catch(() => ({}));
+    if (response.ok && body.source) {
+      location.href = '/counties?county=' + encodeURIComponent(body.source.county) + '&saved=' + encodeURIComponent(body.source.name);
+      return;
+    }
     error.textContent = body.error ?? 'Check the source, then save again.';
   });
   const directoryList = document.getElementById('directory-source-list');
@@ -520,9 +541,9 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (request.method === 'GET' && path === '/counties') {
-    const county = new URL(request.url ?? '/', 'http://127.0.0.1').searchParams.get('county') ?? '';
+    const params = new URL(request.url ?? '/', 'http://127.0.0.1').searchParams;
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    response.end(countyPage(county));
+    response.end(countyPage(params.get('county') ?? '', params.get('saved') ?? ''));
     return;
   }
   if (request.method === 'GET' && path === '/healthz') return sendJson(response, 200, { ok: true, commit: process.env.MAINWORKS_SERVED_COMMIT });

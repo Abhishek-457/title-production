@@ -41,8 +41,10 @@ const checks = [
   directory.includes('Deeds since 1840'),
   directory.includes('Search grantor first'),
   !directory.includes('Other Clerk'),
+  directory.includes('<form class="filter" method="get" action="/counties">'),
   directory.split(link).length === 2,
   detail.includes(link),
   detail.includes('Deeds since 1840'),
+  detail.includes(`href="/counties?county=${encodeURIComponent(county)}"`),
 ];
 if (!checks.every(Boolean)) process.exit(1);
