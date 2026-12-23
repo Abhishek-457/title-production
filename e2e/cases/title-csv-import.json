@@ -1,0 +1,120 @@
+{
+  "id": "title-csv-import",
+  "title": "Title orders import from a documented CSV without partial writes",
+  "description": "The import page documents the template, rejects invalid CSV atomically, and lists every valid imported order with its generated file number and intake fields.",
+  "tags": [],
+  "target": "any",
+  "required": false,
+  "secrets": [],
+  "steps": [
+    {
+      "kind": "command",
+      "name": "the import page documents the template and the worklist links to it",
+      "run": "node -e 'const base = process.env.TARGET_URL; (async () => { const imported = await fetch(new URL(\"/import\", base)); const html = await imported.text(); const home = await (await fetch(new URL(\"/\", base))).text(); const header = \"property,county,transactionType,buyer,seller,lender,loanAmount,salesPrice,closingDate\"; if (!imported.ok || !html.includes(header) || !html.includes(\"<textarea\") || !html.includes(\"Import orders\") || !home.includes(\"href=\\\"/import\\\"\")) process.exit(1); })()'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "wrong headers empty CSV and a later invalid row create no orders",
+      "run": "node -e 'const base = process.env.TARGET_URL; (async () => { const header = \"property,county,transactionType,buyer,seller,lender,loanAmount,salesPrice,closingDate\"; const list = async () => (await (await fetch(new URL(\"/api/titles\", base))).json()).titles; const before = await list(); const cases = [{ csv: \"address,county\\nEarlier valid row,Travis\\n\", error: `Row 1: Use the header ${header}.` }, { csv: \" \\r\\n\", error: `Row 1: Use the header ${header}.` }, { csv: `${header}\\nEarlier valid row,Travis,purchase,,,,,,,\\nInvalid row,Williamson,purchase,,,,-1,480000,2027-01-15\\n`, error: \"Row 3: Sales price must be a number of 0 or more.\" }]; for (const item of cases) { const response = await fetch(new URL(\"/api/titles/import\", base), { method: \"POST\", headers: { \"content-type\": \"application/json\" }, body: JSON.stringify({ csv: item.csv }) }); const body = await response.json(); if (response.status !== 400 || JSON.stringify(body) !== JSON.stringify({ error: item.error })) process.exit(1); } const after = await list(); if (after.length !== before.length || after.some((title) => title.property === \"Earlier valid row\" || title.property === \"Invalid row\")) process.exit(1); })()'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "http",
+      "name": "a quoted multi-row CRLF CSV creates every order and returns each file number",
+      "method": "POST",
+      "path": "/api/titles/import",
+      "body": {
+        "csv": "property,county,transactionType,buyer,seller,lender,loanAmount,salesPrice,closingDate\r\n\"120 Main St, Unit 4\",Travis,purchase,\"Chen, Maya\",Luis Ortega,\"First \"\"National\"\" Bank\",420000,525000,2026-12-31\r\n789 Pine Rd,Williamson,refinance,Noah Patel,Elena Rossi,Second Credit Union,310000,480000,2027-01-15\r\n"
+      },
+      "status": 201,
+      "expect": [
+        { "path": "titles.0.id", "exists": true },
+        { "path": "titles.0.fileNumber", "exists": true },
+        { "path": "titles.0.property", "equals": "120 Main St, Unit 4" },
+        { "path": "titles.0.county", "equals": "Travis" },
+        { "path": "titles.0.transactionType", "equals": "purchase" },
+        { "path": "titles.0.buyer", "equals": "Chen, Maya" },
+        { "path": "titles.0.seller", "equals": "Luis Ortega" },
+        { "path": "titles.0.lender", "equals": "First \"National\" Bank" },
+        { "path": "titles.0.loanAmount", "equals": 420000 },
+        { "path": "titles.0.salesPrice", "equals": 525000 },
+        { "path": "titles.0.closingDate", "equals": "2026-12-31" },
+        { "path": "titles.0.status", "equals": "open" },
+        { "path": "titles.1.id", "exists": true },
+        { "path": "titles.1.fileNumber", "exists": true },
+        { "path": "titles.1.property", "equals": "789 Pine Rd" },
+        { "path": "titles.1.county", "equals": "Williamson" },
+        { "path": "titles.1.transactionType", "equals": "refinance" },
+        { "path": "titles.1.buyer", "equals": "Noah Patel" },
+        { "path": "titles.1.seller", "equals": "Elena Rossi" },
+        { "path": "titles.1.lender", "equals": "Second Credit Union" },
+        { "path": "titles.1.loanAmount", "equals": 310000 },
+        { "path": "titles.1.salesPrice", "equals": 480000 },
+        { "path": "titles.1.closingDate", "equals": "2027-01-15" },
+        { "path": "titles.1.status", "equals": "open" }
+      ],
+      "save": {
+        "firstId": "titles.0.id",
+        "firstFileNumber": "titles.0.fileNumber",
+        "secondId": "titles.1.id",
+        "secondFileNumber": "titles.1.fileNumber"
+      }
+    },
+    {
+      "kind": "http",
+      "name": "the first imported order round-trips through the detail API",
+      "method": "GET",
+      "path": "/api/titles/{{firstId}}",
+      "status": 200,
+      "expect": [
+        { "path": "title.fileNumber", "equals": "{{firstFileNumber}}" },
+        { "path": "title.property", "equals": "120 Main St, Unit 4" },
+        { "path": "title.county", "equals": "Travis" },
+        { "path": "title.transactionType", "equals": "purchase" },
+        { "path": "title.buyer", "equals": "Chen, Maya" },
+        { "path": "title.seller", "equals": "Luis Ortega" },
+        { "path": "title.lender", "equals": "First \"National\" Bank" },
+        { "path": "title.loanAmount", "equals": 420000 },
+        { "path": "title.salesPrice", "equals": 525000 },
+        { "path": "title.closingDate", "equals": "2026-12-31" }
+      ]
+    },
+    {
+      "kind": "http",
+      "name": "the second imported order round-trips through the detail API",
+      "method": "GET",
+      "path": "/api/titles/{{secondId}}",
+      "status": 200,
+      "expect": [
+        { "path": "title.fileNumber", "equals": "{{secondFileNumber}}" },
+        { "path": "title.property", "equals": "789 Pine Rd" },
+        { "path": "title.county", "equals": "Williamson" },
+        { "path": "title.transactionType", "equals": "refinance" },
+        { "path": "title.buyer", "equals": "Noah Patel" },
+        { "path": "title.seller", "equals": "Elena Rossi" },
+        { "path": "title.lender", "equals": "Second Credit Union" },
+        { "path": "title.loanAmount", "equals": 310000 },
+        { "path": "title.salesPrice", "equals": 480000 },
+        { "path": "title.closingDate", "equals": "2027-01-15" }
+      ]
+    },
+    {
+      "kind": "http",
+      "name": "both imported orders round-trip through the list API",
+      "method": "GET",
+      "path": "/api/titles",
+      "status": 200,
+      "expect": [
+        { "path": "titles", "includes": { "id": "{{firstId}}", "fileNumber": "{{firstFileNumber}}", "property": "120 Main St, Unit 4", "county": "Travis", "transactionType": "purchase", "buyer": "Chen, Maya", "seller": "Luis Ortega", "lender": "First \"National\" Bank", "loanAmount": 420000, "salesPrice": 525000, "closingDate": "2026-12-31", "status": "open" } },
+        { "path": "titles", "includes": { "id": "{{secondId}}", "fileNumber": "{{secondFileNumber}}", "property": "789 Pine Rd", "county": "Williamson", "transactionType": "refinance", "buyer": "Noah Patel", "seller": "Elena Rossi", "lender": "Second Credit Union", "loanAmount": 310000, "salesPrice": 480000, "closingDate": "2027-01-15", "status": "open" } }
+      ]
+    },
+    {
+      "kind": "command",
+      "name": "the worklist and API contain each imported order exactly once",
+      "run": "node -e 'const base = process.env.TARGET_URL; (async () => { const html = await (await fetch(new URL(\"/\", base))).text(); const titles = (await (await fetch(new URL(\"/api/titles\", base))).json()).titles; const count = (text, value) => text.split(value).length - 1; const once = (id, file, property, type) => count(html, file) === 1 && html.split(\"</li>\").some((row) => row.includes(file) && row.includes(property) && row.includes(type) && row.includes(\"Open\")) && titles.filter((title) => title.id === id && title.fileNumber === file).length === 1; if (!once(\"{{firstId}}\", \"{{firstFileNumber}}\", \"120 Main St, Unit 4\", \"Purchase\") || !once(\"{{secondId}}\", \"{{secondFileNumber}}\", \"789 Pine Rd\", \"Refinance\")) process.exit(1); })()'",
+      "timeoutSeconds": 30
+    }
+  ]
+}
