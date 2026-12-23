@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { CSV_TEMPLATE, importTitleOrders } from './src/title-import.mjs';
 import { openTitleStore, titleStatuses } from './src/titles.mjs';
 
 const port = Number(process.env.MAINWORKS_E2E_SERVE_PORT || process.env.PORT || 43911);
@@ -232,6 +233,7 @@ const homePage = () => {
   </section>
   <section>
     <h2>Title orders</h2>
+    <p><a href="/import">Import orders from CSV</a></p>
     ${rows ? `<ul class="orders" id="orders-list">${rows}</ul>${more > 0 ? `<template id="more-orders">${moreRows}</template>
     <button type="button" class="text-button" id="toggle-orders" aria-expanded="false">Show ${more} more</button>` : ''}` : '<p class="empty">No title orders yet.</p>'}
   </section>
@@ -276,12 +278,76 @@ const homePage = () => {
 </html>`;
 };
 
+const importPage = () => `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Import title orders</title>
+<style>
+  :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f6f7f9; color: #16181d; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1rem; margin: 0 0 12px; }
+  p { line-height: 1.5; }
+  .lede { margin: 0 0 20px; color: #4a5160; }
+  section { background: #fff; border: 1px solid #dde1e7; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f6f7f9; padding: 12px; border-radius: 6px; font-size: .8rem; }
+  form { display: grid; gap: 12px; }
+  label { display: grid; gap: 4px; font-size: .85rem; color: #4a5160; }
+  textarea { font: inherit; padding: 10px; border: 1px solid #c6ccd6; border-radius: 6px; width: 100%; min-width: 0; resize: vertical; background: #fff; color: inherit; }
+  button { font: inherit; padding: 8px 12px; border: 0; border-radius: 6px; background: #1f5eff; color: #fff; cursor: pointer; justify-self: start; }
+  .error { min-height: 1.2em; margin: 0; color: #b42318; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Import title orders</h1>
+  <p class="lede">Add every order in one CSV, or fix the row named in the error.</p>
+  <section>
+    <h2>CSV template</h2>
+    <p>Use this header and one order per row.</p>
+    <pre id="csv-template">${CSV_TEMPLATE}</pre>
+    <p>Property and county are required. Transaction type is purchase or refinance. Amounts are numbers of 0 or more. Closing date uses YYYY-MM-DD. Leave optional fields blank.</p>
+  </section>
+  <section>
+    <form id="import-form">
+      <label for="csv">CSV orders</label>
+      <textarea id="csv" name="csv" rows="10" required>${CSV_TEMPLATE}</textarea>
+      <button type="submit">Import orders</button>
+      <p class="error" id="error" role="status"></p>
+    </form>
+  </section>
+  <p><a href="/">Back to title orders</a></p>
+</main>
+<script>
+  const form = document.getElementById('import-form');
+  const error = document.getElementById('error');
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    error.textContent = '';
+    const response = await fetch('/api/titles/import', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ csv: form.elements.csv.value }) });
+    if (response.ok) { location.href = '/'; return; }
+    const body = await response.json().catch(() => ({}));
+    error.textContent = body.error ?? 'Check the CSV, then import again.';
+  });
+</script>
+</body>
+</html>`;
+
 const server = createServer(async (request, response) => {
   const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
 
   if (request.method === 'GET' && path === '/') {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     response.end(homePage());
+    return;
+  }
+  if (request.method === 'GET' && path === '/import') {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end(importPage());
     return;
   }
   if (request.method === 'GET' && path === '/healthz') return sendJson(response, 200, { ok: true });
@@ -307,6 +373,12 @@ const server = createServer(async (request, response) => {
     const created = store.create(body);
     if (created.error) return sendJson(response, 400, { error: created.error });
     return sendJson(response, 201, { title: created.title });
+  }
+  if (request.method === 'POST' && path === '/api/titles/import') {
+    const body = await readJson(request);
+    const imported = importTitleOrders(store, body?.csv);
+    if (imported.error) return sendJson(response, 400, { error: imported.error });
+    return sendJson(response, 201, { titles: imported.titles });
   }
   const single = /^\/api\/titles\/([^/]+)$/.exec(path);
   if (request.method === 'GET' && single) {
