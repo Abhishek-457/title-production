@@ -1,0 +1,112 @@
+{
+  "id": "title-order-pipeline",
+  "title": "A title order moves through the production pipeline with an activity log",
+  "description": "The order detail page shows the full record while the real status API saves every stage, time and note and refuses an unknown stage.",
+  "tags": [],
+  "target": "any",
+  "required": false,
+  "secrets": [],
+  "steps": [
+    {
+      "kind": "http",
+      "name": "an order is added with its full details",
+      "method": "POST",
+      "path": "/api/titles",
+      "body": {
+        "property": "456 Oak Ave",
+        "county": "Travis",
+        "transactionType": "purchase",
+        "buyer": "Maya Chen",
+        "seller": "Luis Ortega",
+        "lender": "First Bank",
+        "loanAmount": 420000,
+        "salesPrice": 525000,
+        "closingDate": "2026-12-31"
+      },
+      "status": 201,
+      "expect": [
+        { "path": "title.status", "equals": "open" },
+        { "path": "title.activity", "type": "array" }
+      ],
+      "save": { "id": "title.id", "fileNumber": "title.fileNumber" }
+    },
+    {
+      "kind": "command",
+      "name": "the order detail page shows its details, open status and empty activity",
+      "run": "node -e 'fetch(process.env.TARGET_URL + (process.env.TARGET_URL.endsWith(\"/\") ? \"\" : \"/\") + \"titles/{{id}}\").then(async (r) => { const html = await r.text(); const text = [\"{{fileNumber}}\", \"456 Oak Ave\", \"Travis\", \"Purchase\", \"Maya Chen\", \"Luis Ortega\", \"First Bank\", \"420000\", \"525000\", \"2026-12-31\", \"Open\", \"No activity yet\"]; if (!r.ok || !text.every((value) => html.includes(value))) process.exit(1); })'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "http",
+      "name": "an unknown stage is refused",
+      "method": "POST",
+      "path": "/api/titles/{{id}}/status",
+      "body": { "status": "funding", "note": "Do not save this" },
+      "status": 400,
+      "expect": [{ "path": "error", "exists": true }]
+    },
+    {
+      "kind": "command",
+      "name": "the refused stage leaves status and activity unchanged",
+      "run": "node -e 'fetch(process.env.TARGET_URL + (process.env.TARGET_URL.endsWith(\"/\") ? \"\" : \"/\") + \"api/titles/{{id}}\").then(async (r) => { const { title } = await r.json(); if (title.status !== \"open\" || title.activity.length !== 0) process.exit(1); })'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "http",
+      "name": "search is recorded",
+      "method": "POST",
+      "path": "/api/titles/{{id}}/status",
+      "body": { "status": "search", "note": "County search ordered" },
+      "status": 200,
+      "expect": [{ "path": "title.status", "equals": "search" }, { "path": "title.activity", "includes": { "status": "search", "note": "County search ordered" } }]
+    },
+    {
+      "kind": "http",
+      "name": "exam is recorded",
+      "method": "POST",
+      "path": "/api/titles/{{id}}/status",
+      "body": { "status": "exam", "note": "Examination started" },
+      "status": 200,
+      "expect": [{ "path": "title.status", "equals": "exam" }, { "path": "title.activity", "includes": { "status": "exam", "note": "Examination started" } }]
+    },
+    {
+      "kind": "http",
+      "name": "curative is recorded",
+      "method": "POST",
+      "path": "/api/titles/{{id}}/status",
+      "body": { "status": "curative", "note": "Lien release requested" },
+      "status": 200,
+      "expect": [{ "path": "title.status", "equals": "curative" }, { "path": "title.activity", "includes": { "status": "curative", "note": "Lien release requested" } }]
+    },
+    {
+      "kind": "http",
+      "name": "clear is recorded",
+      "method": "POST",
+      "path": "/api/titles/{{id}}/status",
+      "body": { "status": "clear", "note": "All requirements cleared" },
+      "status": 200,
+      "expect": [{ "path": "title.status", "equals": "clear" }, { "path": "title.activity", "includes": { "status": "clear", "note": "All requirements cleared" } }]
+    },
+    {
+      "kind": "http",
+      "name": "complete is recorded",
+      "method": "POST",
+      "path": "/api/titles/{{id}}/status",
+      "body": { "status": "complete", "note": "Commitment issued" },
+      "status": 200,
+      "expect": [{ "path": "title.status", "equals": "complete" }, { "path": "title.activity", "includes": { "status": "complete", "note": "Commitment issued" } }]
+    },
+    {
+      "kind": "command",
+      "name": "the saved record contains the whole timed activity workload",
+      "run": "node -e 'fetch(process.env.TARGET_URL + (process.env.TARGET_URL.endsWith(\"/\") ? \"\" : \"/\") + \"api/titles/{{id}}\").then(async (r) => { const { title } = await r.json(); const stages = [\"search\", \"exam\", \"curative\", \"clear\", \"complete\"]; if (title.activity.length !== 5 || !title.activity.every((entry, index) => entry.status === stages[index] && entry.note && !Number.isNaN(Date.parse(entry.at)))) process.exit(1); })'",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "the order detail page shows the final status and every activity note",
+      "run": "node -e 'fetch(process.env.TARGET_URL + (process.env.TARGET_URL.endsWith(\"/\") ? \"\" : \"/\") + \"titles/{{id}}\").then(async (r) => { const html = await r.text(); const text = [\"Complete\", \"County search ordered\", \"Examination started\", \"Lien release requested\", \"All requirements cleared\", \"Commitment issued\"]; if (!r.ok || !text.every((value) => html.includes(value))) process.exit(1); })'",
+      "timeoutSeconds": 30
+    }
+  ]
+}

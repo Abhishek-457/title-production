@@ -40,6 +40,15 @@
         "An order needs a property and a county; a missing one answers 400.",
         "Transaction type is purchase or refinance when given; POST returns a generated fileNumber and status open."
       ]
+    },
+    {
+      "name": "Title order pipeline",
+      "url": "/titles/T-1",
+      "traps": [
+        "The detail page shows the full order, current status and activity.",
+        "POST /api/titles/<id>/status accepts open, search, exam, curative, clear or complete with an optional note and appends a timed activity entry.",
+        "Unknown statuses answer 400 without changing the order; POST /api/titles/<id>/complete remains an alias for completion."
+      ]
     }
   ]
 }

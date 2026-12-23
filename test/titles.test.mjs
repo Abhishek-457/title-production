@@ -40,6 +40,7 @@ test('unit:title-order-store saves every intake field with a generated file numb
     salesPrice: 525000,
     closingDate: '2026-12-31',
     status: 'open',
+    activity: [],
   });
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [created.title]);
 });
@@ -127,4 +128,60 @@ test('unit:title-order-store accepts purchase and refinance and stores blank opt
   assert.equal(purchase.title.loanAmount, null);
   assert.equal(purchase.title.closingDate, null);
   assert.equal(refinance.title.transactionType, 'refinance');
+});
+
+test('unit:title-order-pipeline records and persists the full status workload with times and notes', async (t) => {
+  const file = await temporaryFile(t);
+  const store = openTitleStore(file);
+  const created = store.create({ property: '120 Main St', county: 'Travis' });
+  const stages = ['search', 'exam', 'curative', 'clear', 'complete'];
+
+  stages.forEach((status, index) => {
+    const changed = store.changeStatus(created.title.id, status, `Note ${index + 1}`);
+    assert.equal(changed.error, undefined);
+    assert.equal(changed.title.status, status);
+  });
+
+  const saved = openTitleStore(file).get(created.title.id);
+  assert.equal(saved.status, 'complete');
+  assert.deepEqual(saved.activity.map(({ status, note }) => ({ status, note })), stages.map((status, index) => ({
+    status,
+    note: `Note ${index + 1}`,
+  })));
+  assert.equal(saved.activity.length, 5);
+  saved.activity.forEach((entry) => assert.equal(new Date(entry.at).toISOString(), entry.at));
+});
+
+test('unit:title-order-pipeline refuses an unknown stage without changing memory or disk', async (t) => {
+  const file = await temporaryFile(t);
+  const store = openTitleStore(file);
+  const created = store.create({ property: '120 Main St', county: 'Travis' });
+  store.changeStatus(created.title.id, 'search', 'Search started');
+  const before = structuredClone(store.get(created.title.id));
+  const savedBefore = await readFile(file, 'utf8');
+
+  const refused = store.changeStatus(created.title.id, 'funding', 'Do not save this');
+
+  assert.match(refused.error, /Unknown status/);
+  assert.deepEqual(store.get(created.title.id), before);
+  assert.equal(await readFile(file, 'utf8'), savedBefore);
+});
+
+test('unit:title-order-pipeline supports inverse stages and logs legacy completion', async (t) => {
+  const file = await temporaryFile(t);
+  const store = openTitleStore(file);
+  const created = store.create({ property: '120 Main St', county: 'Travis' });
+
+  store.changeStatus(created.title.id, 'exam', 'Examination started');
+  const reopened = store.changeStatus(created.title.id, 'open', 'Returned to intake');
+  assert.equal(reopened.title.status, 'open');
+  assert.equal(reopened.title.activity.at(-1).note, 'Returned to intake');
+
+  const completed = store.complete(created.title.id);
+  assert.equal(completed.status, 'complete');
+  const saved = openTitleStore(file).get(created.title.id);
+  assert.deepEqual(saved.activity.map((entry) => entry.status), ['exam', 'open', 'complete']);
+  assert.equal(saved.activity.at(-1).note, null);
+  assert.equal(new Date(saved.activity.at(-1).at).toISOString(), saved.activity.at(-1).at);
+  assert.equal(store.changeStatus('T-999', 'search'), null);
 });
