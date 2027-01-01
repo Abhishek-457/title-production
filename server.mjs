@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { CSV_TEMPLATE, importTitleOrders } from './src/title-import.mjs';
 import { acceptExtraction, extractDocument, extractionFieldLabels, openModelConfig, rejectExtraction } from './src/title-extraction.mjs';
 import { openCountySourceStore } from './src/county-sources.mjs';
-import { openTitleStore, titleStatuses } from './src/titles.mjs';
+import { filterTitles, openTitleStore, titleStatuses, validateTitleFilters } from './src/titles.mjs';
 import { appShell, escapeHtml as escape } from './src/ui.mjs';
 
 const port = Number(process.env.PORT || process.env.MAINWORKS_E2E_SERVE_PORT || 43911);
@@ -102,7 +102,7 @@ const documentRow = (document, index) => {
   const hasText = typeof document.text === 'string' && document.text.trim().length > 0;
   return `<li class="document-entry">
     <div class="activity-meta"><strong>${escape(document.name)}</strong><span>${document.status === 'received' ? 'Received' : 'Missing'}</span></div>
-    ${document.receivedAt ? `<time datetime="${escape(document.receivedAt)}">${escape(document.receivedAt)}</time>` : `<form class="receive-document" data-index="${index}"><button type="submit">Mark received</button></form>`}
+    ${document.receivedAt ? `<time datetime="${escape(document.receivedAt)}">${escape(document.receivedAt)}</time>` : `<form class="receive-document" data-index="${index}"><button type="submit" class="secondary">Mark received</button></form>`}
     ${hasText ? `<div class="document-extract"><span class="meta">Document text ready</span><form class="extract-document" data-index="${index}"><button type="submit">Extract with AI</button></form></div>` : ''}
     ${extractionPanel(document, index)}
   </li>`;
@@ -596,10 +596,18 @@ const countyPage = (county = '', savedName = '', orderId = '') => {
   });
 };
 
-const homePage = () => {
-  const titles = store.list();
-  const open = titles.filter((title) => title.status === 'open').length;
-  const complete = titles.filter((title) => title.status === 'complete').length;
+const homePage = (query = {}) => {
+  const allTitles = store.list();
+  const validated = validateTitleFilters(query);
+  const titles = validated.error ? allTitles : filterTitles(allTitles, validated.filters);
+  const submitted = (key) => (typeof query[key] === 'string' ? query[key] : '');
+  const hasFilters = ['status', 'county', 'closingBefore', 'q'].some((key) => submitted(key).trim());
+  const selectedStatus = validated.filters?.status ?? submitted('status').trim();
+  const statusOptions = titleStatuses.map((status) => `<option value="${status}"${status === selectedStatus ? ' selected' : ''}>${transactionLabel(status)}</option>`).join('');
+  const invalidStatus = selectedStatus && !titleStatuses.includes(selectedStatus)
+    ? `<option value="${escape(submitted('status'))}" selected>${escape(submitted('status'))}</option>` : '';
+  const open = allTitles.filter((title) => title.status === 'open').length;
+  const complete = allTitles.filter((title) => title.status === 'complete').length;
   const rows = titles.slice(0, 5).map(orderRow).join('\n');
   const moreRows = titles.slice(5).map(orderRow).join('\n');
   const more = titles.length - 5;
@@ -610,9 +618,20 @@ const homePage = () => {
   </div>
   <section class="card" id="title-orders">
     <h2>Title orders</h2>
-    <p class="section-links"><a href="/counties">County records sources</a></p>
+    <details class="filter-panel"${hasFilters || validated.error ? ' open' : ''}>
+      <summary>Filter title orders</summary>
+      <form class="form-grid filters" method="get" action="/">
+        <label>Status<select name="status"><option value="">All statuses</option>${statusOptions}${invalidStatus}</select></label>
+        <label>County<input name="county" value="${escape(submitted('county'))}"></label>
+        <label>Closing before<input name="closingBefore" type="date" value="${escape(submitted('closingBefore'))}"></label>
+        <label>File number or property<input name="q" value="${escape(submitted('q'))}"></label>
+        <div class="filter-actions wide"><button type="submit">Apply filters</button>${hasFilters ? '<a class="button secondary" href="/">Clear filters</a>' : ''}</div>
+      </form>
+      ${validated.error ? `<p class="error" id="filter-error" role="alert">${escape(validated.error)}</p>` : ''}
+    </details>
+    <p class="section-links"><a href="/counties">County records sources</a> · <a href="/import">Import orders from CSV</a></p>
     ${rows ? `<ul class="orders" id="orders-list">${rows}</ul>${more > 0 ? `<template id="more-orders">${moreRows}</template>
-    <button type="button" class="text-button" id="toggle-orders" aria-expanded="false">Show ${more} more</button>` : ''}` : '<div class="empty-state"><p>No title orders yet.</p><a class="button secondary" href="#new-order">Add the first order</a></div>'}
+    <button type="button" class="text-button" id="toggle-orders" aria-expanded="false">Show ${more} more</button>` : ''}` : `<div class="empty-state"><p>${hasFilters ? 'No title orders match these filters.' : 'No title orders yet.'}</p>${hasFilters ? '' : '<a class="button secondary" href="#new-order">Add the first order</a>'}</div>`}
   </section>
   <section class="card" id="new-order">
     <h2>Add a title order</h2>
@@ -758,7 +777,8 @@ const notFoundPage = () => appShell({
 });
 
 const server = createServer(async (request, response) => {
-  const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+  const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+  const path = url.pathname;
 
   if (request.method === 'GET' && path === '/styles.css') {
     response.writeHead(200, { 'content-type': 'text/css; charset=utf-8' });
@@ -768,7 +788,7 @@ const server = createServer(async (request, response) => {
 
   if (request.method === 'GET' && path === '/') {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    response.end(homePage());
+    response.end(homePage(Object.fromEntries(url.searchParams)));
     return;
   }
   if (request.method === 'GET' && path === '/import') {
@@ -777,9 +797,8 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (request.method === 'GET' && path === '/counties') {
-    const params = new URL(request.url ?? '/', 'http://127.0.0.1').searchParams;
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    response.end(countyPage(params.get('county') ?? '', params.get('saved') ?? '', params.get('order') ?? ''));
+    response.end(countyPage(url.searchParams.get('county') ?? '', url.searchParams.get('saved') ?? '', url.searchParams.get('order') ?? ''));
     return;
   }
   if (request.method === 'GET' && path === '/healthz') return sendJson(response, 200, { ok: true, commit: process.env.MAINWORKS_SERVED_COMMIT });
