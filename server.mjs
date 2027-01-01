@@ -45,6 +45,7 @@ const orderRow = (title) => {
 </li>`;
 };
 
+const editInput = (label, name, value, type = 'text', required = false) => `<label>${escape(label)}<input type="${type}" name="${name}" value="${escape(value ?? '')}"${type === 'number' ? ' min="0" step="any"' : ''}${required ? ' required' : ''}></label>`;
 const detailRow = (label, value, field) => `<div><dt>${escape(label)}</dt><dd${field ? ` data-detail="${escape(field)}"` : ''}>${escape(value ?? '—')}</dd></div>`;
 const activityTitle = (entry) => {
   if (entry.action === 'extraction') return 'AI extraction';
@@ -128,10 +129,24 @@ const detailPage = (title, sources) => {
   const documentRows = documents.slice(0, 5).map(documentRow).join('\n');
   const moreDocumentRows = documents.slice(5).map((document, index) => documentRow(document, index + 5)).join('\n');
   const moreDocuments = documents.length - 5;
+  const initialDetails = JSON.stringify({
+    property: title.property ?? '',
+    county: title.county ?? '',
+    transactionType: title.transactionType ?? '',
+    buyer: title.buyer ?? '',
+    seller: title.seller ?? '',
+    lender: title.lender ?? '',
+    loanAmount: title.loanAmount ?? '',
+    salesPrice: title.salesPrice ?? '',
+    closingDate: title.closingDate ?? '',
+  }).replace(/</g, '\\u003c');
   const content = `
-  <section class="card">
-    <h2>Details</h2>
-    <dl>
+  <section class="card" id="details">
+    <div class="current">
+      <h2>Details</h2>
+      <button type="button" class="secondary" id="edit-details">Edit details</button>
+    </div>
+    <dl id="details-list">
       ${detailRow('File number', title.fileNumber)}
       ${detailRow('County', `${title.county} County`, 'county')}
       ${detailRow('Parcel ID', title.parcelId, 'parcelId')}
@@ -144,6 +159,22 @@ const detailPage = (title, sources) => {
       ${detailRow('Sales price', title.salesPrice, 'salesPrice')}
       ${detailRow('Closing date', title.closingDate, 'closingDate')}
     </dl>
+    <form id="edit-form" class="form-grid" hidden>
+      ${editInput('Property', 'property', title.property, 'text', true)}
+      ${editInput('County', 'county', title.county, 'text', true)}
+      <label>Transaction type<select name="transactionType"><option value="">Not specified</option>${['purchase', 'refinance'].map((type) => `<option value="${type}"${type === title.transactionType ? ' selected' : ''}>${transactionLabel(type)}</option>`).join('')}</select></label>
+      ${editInput('Buyer', 'buyer', title.buyer)}
+      ${editInput('Seller', 'seller', title.seller)}
+      ${editInput('Lender', 'lender', title.lender)}
+      ${editInput('Loan amount', 'loanAmount', title.loanAmount, 'number')}
+      ${editInput('Sales price', 'salesPrice', title.salesPrice, 'number')}
+      ${editInput('Closing date', 'closingDate', title.closingDate, 'date')}
+      <div class="filter-actions wide">
+        <button type="submit">Save details</button>
+        <button type="button" class="secondary" id="cancel-edit">Cancel</button>
+      </div>
+      <p class="error" id="edit-error" role="status"></p>
+    </form>
   </section>
   <section class="card">
     <div class="current"><h2>Current status</h2>${statusBadge(title.status)}</div>
@@ -183,16 +214,53 @@ const detailPage = (title, sources) => {
   </section>
 `;
   const script = `
-  const form = document.getElementById('status-form');
-  const error = document.getElementById('error');
-  form.addEventListener('submit', async (event) => {
+  const statusForm = document.getElementById('status-form');
+  const statusError = document.getElementById('error');
+  statusForm.addEventListener('submit', async (event) => {
     event.preventDefault();
-    error.textContent = '';
-    const data = Object.fromEntries(new FormData(form));
+    statusError.textContent = '';
+    const data = Object.fromEntries(new FormData(statusForm));
     const response = await fetch('/api/titles/${escape(title.id)}/status', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
     if (response.ok) { location.reload(); return; }
     const body = await response.json().catch(() => ({}));
-    error.textContent = body.error ?? 'Choose a listed status and save again.';
+    statusError.textContent = body.error ?? 'Choose a listed status and save again.';
+  });
+  const editForm = document.getElementById('edit-form');
+  const editError = document.getElementById('edit-error');
+  const detailsList = document.getElementById('details-list');
+  const editButton = document.getElementById('edit-details');
+  const cancelEdit = document.getElementById('cancel-edit');
+  const orderHeading = document.getElementById('order-property');
+  let orderProperty = orderHeading ? orderHeading.textContent : '';
+  let savedDetails = ${initialDetails};
+  const resetEditForm = () => {
+    for (const [name, value] of Object.entries(savedDetails)) {
+      const input = editForm.elements[name];
+      if (input) input.value = value ?? '';
+    }
+    editError.textContent = '';
+  };
+  const setEditing = (editing) => {
+    resetEditForm();
+    detailsList.hidden = editing;
+    editForm.hidden = !editing;
+    editButton.hidden = editing;
+    if (orderHeading) orderHeading.textContent = editing ? 'Edit order details' : orderProperty;
+    if (editing) editForm.elements.property.focus();
+  };
+  editButton.addEventListener('click', () => setEditing(true));
+  cancelEdit.addEventListener('click', () => {
+    setEditing(false);
+    editButton.focus();
+  });
+  editForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    editError.textContent = '';
+    const data = Object.fromEntries(new FormData(editForm));
+    const response = await fetch('/api/titles/${escape(title.id)}', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
+    if (response.ok) { location.reload(); return; }
+    const body = await response.json().catch(() => ({}));
+    editError.textContent = body.error ?? 'Check the details and save again.';
   });
   const documentForm = document.getElementById('add-document-form');
   const documentError = document.getElementById('document-error');
@@ -202,8 +270,9 @@ const detailPage = (title, sources) => {
     extractionStatus.className = isError ? 'status-message error' : 'status-message';
   };
   const updateDetails = (title) => {
+    orderProperty = title.property;
     const property = document.getElementById('order-property');
-    if (property) property.textContent = title.property;
+    if (property && editForm.hidden) property.textContent = title.property;
     const values = {
       county: title.county ? title.county + ' County' : '—',
       parcelId: title.parcelId ?? '—',
@@ -219,6 +288,11 @@ const detailPage = (title, sources) => {
     for (const [name, text] of Object.entries(values)) {
       const element = document.querySelector('[data-detail="' + name + '"]');
       if (element) element.textContent = text;
+    }
+    for (const name of ['property', 'county', 'transactionType', 'buyer', 'seller', 'lender', 'loanAmount', 'salesPrice', 'closingDate']) {
+      savedDetails[name] = title[name] ?? '';
+      const input = editForm.elements[name];
+      if (input) input.value = title[name] ?? '';
     }
   };
   const renderActivity = (activity) => {
@@ -818,6 +892,13 @@ const server = createServer(async (request, response) => {
   if (request.method === 'GET' && single) {
     const title = store.get(single[1]);
     return title ? sendJson(response, 200, { title }) : sendJson(response, 404, { error: 'No title order with that id.' });
+  }
+  if (request.method === 'POST' && single) {
+    const body = await readJson(request);
+    const updated = store.update(single[1], body);
+    if (!updated) return sendJson(response, 404, { error: 'No title order with that id.' });
+    if (updated.error) return sendJson(response, 400, { error: updated.error });
+    return sendJson(response, 200, { title: updated.title });
   }
   const documents = /^\/api\/titles\/([^/]+)\/documents$/.exec(path);
   if (request.method === 'POST' && documents) {

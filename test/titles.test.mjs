@@ -350,6 +350,127 @@ test('unit:title-order-pipeline supports inverse stages and logs legacy completi
   assert.equal(store.changeStatus('T-999', 'search'), null);
 });
 
+test('unit:title-order-edit updates every detail, preserves identity and prior activity, and survives reload', async (t) => {
+  const file = await temporaryFile(t);
+  const store = openTitleStore(file);
+  const created = store.create({
+    property: '456 Oak Ave',
+    county: 'Travis',
+    transactionType: 'purchase',
+    buyer: 'Maya Chen',
+    seller: 'Luis Ortega',
+    lender: 'First Bank',
+    loanNumber: 'LN-100',
+    loanAmount: 420000,
+    salesPrice: 525000,
+    closingDate: '2026-12-31',
+  });
+  store.changeStatus(created.title.id, 'search', 'County search ordered');
+  const priorActivity = structuredClone(store.get(created.title.id).activity);
+  const input = {
+    property: '900 Cedar Ave',
+    county: 'Williamson',
+    transactionType: 'refinance',
+    buyer: 'Avery Jordan',
+    seller: 'Riley Smith',
+    lender: 'Second Credit Union',
+    loanAmount: '375000.50',
+    salesPrice: 610000,
+    closingDate: '2027-02-28',
+  };
+
+  const updated = store.update(created.title.id, input);
+
+  assert.equal(updated.error, undefined);
+  assert.equal(updated.title.id, created.title.id);
+  assert.equal(updated.title.fileNumber, created.title.fileNumber);
+  assert.equal(updated.title.status, 'search');
+  assert.equal(updated.title.loanNumber, 'LN-100');
+  assert.deepEqual({
+    property: updated.title.property,
+    county: updated.title.county,
+    transactionType: updated.title.transactionType,
+    buyer: updated.title.buyer,
+    seller: updated.title.seller,
+    lender: updated.title.lender,
+    loanAmount: updated.title.loanAmount,
+    salesPrice: updated.title.salesPrice,
+    closingDate: updated.title.closingDate,
+  }, { ...input, loanAmount: 375000.5 });
+  assert.equal(updated.title.activity.length, 2);
+  assert.deepEqual(updated.title.activity[0], priorActivity[0]);
+  assert.equal(updated.title.activity[1].status, 'edit');
+  assert.equal(updated.title.activity[1].note, 'Order details edited.');
+  assert.equal(new Date(updated.title.activity[1].at).toISOString(), updated.title.activity[1].at);
+  assert.deepEqual(openTitleStore(file).get(created.title.id), updated.title);
+});
+
+test('unit:title-order-edit refuses invalid details and unknown ids without changing memory or disk', async (t) => {
+  const file = await temporaryFile(t);
+  const store = openTitleStore(file);
+  const created = store.create({ property: '120 Main St', county: 'Travis', loanAmount: 1000 });
+  store.changeStatus(created.title.id, 'exam', 'Examination started');
+  const valid = {
+    property: '120 Main St',
+    county: 'Travis',
+    transactionType: 'purchase',
+    buyer: 'Maya Chen',
+    seller: 'Luis Ortega',
+    lender: 'First Bank',
+    loanAmount: 1000,
+    salesPrice: 2000,
+    closingDate: '2026-12-31',
+  };
+  const cases = [
+    [{ ...valid, property: undefined }, 'Add a property and county.'],
+    [{ ...valid, county: '' }, 'Add a property and county.'],
+    [{ ...valid, loanAmount: -1 }, 'Loan amount must be a number of 0 or more.'],
+    [{ ...valid, salesPrice: 'not-money' }, 'Sales price must be a number of 0 or more.'],
+    [{ ...valid, closingDate: '2026-02-30' }, 'Closing date must be a date like 2026-12-31.'],
+  ];
+  const before = structuredClone(store.list());
+  const savedBefore = await readFile(file, 'utf8');
+
+  for (const [input, message] of cases) {
+    assert.deepEqual(store.update(created.title.id, input), { error: message });
+    assert.deepEqual(store.list(), before);
+    assert.equal(await readFile(file, 'utf8'), savedBefore);
+  }
+  assert.equal(store.update('T-999', valid), null);
+  assert.deepEqual(store.list(), before);
+  assert.equal(await readFile(file, 'utf8'), savedBefore);
+});
+
+test('unit:title-order-edit supports an inverse edit and appends one timed entry per save', async (t) => {
+  const file = await temporaryFile(t);
+  const store = openTitleStore(file);
+  const original = {
+    property: '120 Main St',
+    county: 'Travis',
+    transactionType: 'purchase',
+    buyer: 'Maya Chen',
+    seller: 'Luis Ortega',
+    lender: 'First Bank',
+    loanAmount: 1000,
+    salesPrice: 2000,
+    closingDate: '2026-12-31',
+  };
+  const created = store.create(original);
+  store.update(created.title.id, { ...original, property: '900 Cedar Ave', county: 'Williamson' });
+
+  const restored = store.update(created.title.id, original);
+
+  assert.equal(restored.title.property, original.property);
+  assert.equal(restored.title.county, original.county);
+  assert.equal(restored.title.id, created.title.id);
+  assert.equal(restored.title.fileNumber, created.title.fileNumber);
+  assert.equal(restored.title.status, 'open');
+  assert.equal(restored.title.activity.length, 2);
+  assert.ok(restored.title.activity.every((entry) => entry.status === 'edit' && entry.note === 'Order details edited.'));
+  assert.ok(restored.title.activity.every((entry) => new Date(entry.at).toISOString() === entry.at));
+  assert.deepEqual(openTitleStore(file).get(created.title.id), restored.title);
+});
+
 test('unit:e2e-title-order-intake-pinned joins TARGET_URL and /api/titles and keeps the cap and expanding-count assertions', { timeout: 60_000 }, async (t) => {
   const caseFile = JSON.parse(await readFile(new URL('../e2e/cases/title-order-intake.json', import.meta.url), 'utf8'));
   const capStep = caseFile.steps.find((step) => step.kind === 'command' && step.name.includes('caps a list over five rows'));
