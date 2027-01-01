@@ -10,7 +10,7 @@ const navigation = [
   ['import', '/import', 'Import'],
 ];
 
-export const appShell = ({ title, heading, description, active, content, script = '' }) => {
+export const appShell = ({ title, heading, headingId = '', description, active, content, script = '' }) => {
   const links = navigation
     .map(([key, href, label]) => `<a class="nav-link" href="${href}"${active === key ? ' aria-current="page"' : ''}>${label}</a>`)
     .join('\n      ');
@@ -34,7 +34,7 @@ export const appShell = ({ title, heading, description, active, content, script 
 </header>
 <main class="app-main" id="main-content">
   <div class="page-heading">
-    <h1>${escapeHtml(heading)}</h1>
+    <h1${headingId ? ` id="${escapeHtml(headingId)}"` : ''}>${escapeHtml(heading)}</h1>
     <p class="lede">${escapeHtml(description)}</p>
   </div>
 ${content}
