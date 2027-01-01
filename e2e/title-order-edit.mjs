@@ -101,6 +101,8 @@ try {
       assert.equal(await page.locator('h1').innerText(), before.property, `cancel restores the heading at ${width}px`);
       assert.equal((await getTitle(title.id)).property, before.property, `cancel leaves the order unchanged at ${width}px`);
       await editButton.click();
+      assert.equal(await editForm.getByLabel('Property').inputValue(), before.property, `reopening the edit form restores the saved property at ${width}px`);
+      assert.equal(await editForm.getByLabel('County').inputValue(), before.county, `reopening the edit form restores the saved county at ${width}px`);
 
       await editForm.getByLabel('Property').fill(property);
       await editForm.getByLabel('County').fill(county);

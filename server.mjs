@@ -129,6 +129,17 @@ const detailPage = (title, sources) => {
   const documentRows = documents.slice(0, 5).map(documentRow).join('\n');
   const moreDocumentRows = documents.slice(5).map((document, index) => documentRow(document, index + 5)).join('\n');
   const moreDocuments = documents.length - 5;
+  const initialDetails = JSON.stringify({
+    property: title.property ?? '',
+    county: title.county ?? '',
+    transactionType: title.transactionType ?? '',
+    buyer: title.buyer ?? '',
+    seller: title.seller ?? '',
+    lender: title.lender ?? '',
+    loanAmount: title.loanAmount ?? '',
+    salesPrice: title.salesPrice ?? '',
+    closingDate: title.closingDate ?? '',
+  }).replace(/</g, '\\u003c');
   const content = `
   <section class="card" id="details">
     <div class="current">
@@ -221,7 +232,16 @@ const detailPage = (title, sources) => {
   const cancelEdit = document.getElementById('cancel-edit');
   const orderHeading = document.getElementById('order-property');
   let orderProperty = orderHeading ? orderHeading.textContent : '';
+  let savedDetails = ${initialDetails};
+  const resetEditForm = () => {
+    for (const [name, value] of Object.entries(savedDetails)) {
+      const input = editForm.elements[name];
+      if (input) input.value = value ?? '';
+    }
+    editError.textContent = '';
+  };
   const setEditing = (editing) => {
+    resetEditForm();
     detailsList.hidden = editing;
     editForm.hidden = !editing;
     editButton.hidden = editing;
@@ -270,6 +290,7 @@ const detailPage = (title, sources) => {
       if (element) element.textContent = text;
     }
     for (const name of ['property', 'county', 'transactionType', 'buyer', 'seller', 'lender', 'loanAmount', 'salesPrice', 'closingDate']) {
+      savedDetails[name] = title[name] ?? '';
       const input = editForm.elements[name];
       if (input) input.value = title[name] ?? '';
     }
