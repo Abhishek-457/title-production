@@ -1,11 +1,13 @@
 import { createServer } from 'node:http';
 import { CSV_TEMPLATE, importTitleOrders } from './src/title-import.mjs';
 import { acceptExtraction, extractDocument, extractionFieldLabels, openModelConfig, rejectExtraction } from './src/title-extraction.mjs';
+import { openCountySourceStore } from './src/county-sources.mjs';
 import { openTitleStore, titleStatuses } from './src/titles.mjs';
 
 const port = Number(process.env.PORT || process.env.MAINWORKS_E2E_SERVE_PORT || 43911);
 const store = openTitleStore();
 const modelConfig = openModelConfig();
+const countySources = openCountySourceStore();
 
 const sendJson = (response, status, body) => {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
@@ -105,11 +107,23 @@ const documentRow = (document, index) => {
   </li>`;
 };
 
-const detailPage = (title) => {
+const detailPage = (title, sources) => {
   const activity = (title.activity ?? []).slice().reverse();
   const rows = activity.slice(0, 5).map(activityRow).join('\n');
   const moreRows = activity.slice(5).map(activityRow).join('\n');
   const more = activity.length - 5;
+  const sourceRows = sources.slice(0, 5).map((source) => `<li class="source">
+    <a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">${escape(source.name)}</a>
+    ${source.coverageNote ? `<p>${escape(source.coverageNote)}</p>` : ''}
+    ${source.retrievalGuidance ? `<p class="guidance">${escape(source.retrievalGuidance)}</p>` : ''}
+  </li>`).join('\n');
+  const moreSourceRows = sources.slice(5).map((source) => `<li class="source">
+    <a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">${escape(source.name)}</a>
+    ${source.coverageNote ? `<p>${escape(source.coverageNote)}</p>` : ''}
+    ${source.retrievalGuidance ? `<p class="guidance">${escape(source.retrievalGuidance)}</p>` : ''}
+  </li>`).join('\n');
+  const moreSources = sources.length - 5;
+  const countyDirectoryHref = `/counties?county=${encodeURIComponent(title.county)}&order=${encodeURIComponent(title.id)}`;
   const documents = title.documents ?? [];
   const documentRows = documents.slice(0, 5).map(documentRow).join('\n');
   const moreDocumentRows = documents.slice(5).map((document, index) => documentRow(document, index + 5)).join('\n');
@@ -178,6 +192,13 @@ const detailPage = (title) => {
   .note { margin: 4px 0 0; overflow-wrap: anywhere; }
   .empty { margin: 0; color: #4a5160; }
   .error { min-height: 1.2em; margin: 0; color: #b42318; }
+  ul.sources { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  li.source { border-top: 1px solid #e6e9ef; padding-top: 12px; min-width: 0; }
+  li.source:first-child { border-top: 0; padding-top: 0; }
+  li.source p { margin: 4px 0 0; color: #4a5160; overflow-wrap: anywhere; }
+  li.source .guidance { color: #16181d; }
+  .source-manage { margin: 12px 0 0; }
+  .next-action { display: inline-block; margin-top: 8px; }
   @media (min-width: 600px) { form { grid-template-columns: 1fr 1fr auto; align-items: end; } .error { grid-column: 1 / -1; } }
 </style>
 </head>
@@ -224,6 +245,12 @@ const detailPage = (title) => {
       ${detailRow('Sales price', title.salesPrice, 'salesPrice')}
       ${detailRow('Closing date', title.closingDate, 'closingDate')}
     </dl>
+  </section>
+  <section>
+    <h2>County sources</h2>
+    ${sources.length ? `<ul class="sources" id="county-source-list">${sourceRows}</ul>${moreSources > 0 ? `<template id="more-county-sources">${moreSourceRows}</template>
+    <button type="button" class="text-button" id="toggle-county-sources" aria-expanded="false">Show ${moreSources} more</button>` : ''}<p class="source-manage"><a href="${escape(countyDirectoryHref)}">Manage ${escape(title.county)} County sources</a></p>` : `<p class="empty">No sources saved for ${escape(title.county)} County yet.</p>
+    <a class="next-action" href="${escape(countyDirectoryHref)}">Add a source for ${escape(title.county)} County</a>`}
   </section>
   <section id="activity">
     <h2>Activity</h2>
@@ -495,6 +522,147 @@ const detailPage = (title) => {
       toggleDocuments.setAttribute('aria-expanded', 'true');
     });
   }
+  const countySourceList = document.getElementById('county-source-list');
+  const moreCountySources = document.getElementById('more-county-sources');
+  const toggleCountySources = document.getElementById('toggle-county-sources');
+  if (toggleCountySources) {
+    toggleCountySources.addEventListener('click', () => {
+      if (toggleCountySources.getAttribute('aria-expanded') === 'true') {
+        while (countySourceList.children.length > 5) countySourceList.lastElementChild.remove();
+        toggleCountySources.textContent = 'Show ' + moreCountySources.content.children.length + ' more';
+        toggleCountySources.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      countySourceList.append(moreCountySources.content.cloneNode(true));
+      toggleCountySources.textContent = 'Show fewer';
+      toggleCountySources.setAttribute('aria-expanded', 'true');
+    });
+  }
+</script>
+</body>
+</html>`;
+};
+
+const countySourceRow = (source) => `<li class="directory-source">
+  <div class="source-main">
+    <a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">${escape(source.name)}</a>
+    <span>${escape(source.county)} County</span>
+    ${source.coverageNote ? `<p>${escape(source.coverageNote)}</p>` : ''}
+    ${source.retrievalGuidance ? `<p class="guidance">${escape(source.retrievalGuidance)}</p>` : ''}
+  </div>
+</li>`;
+
+const countyPage = (county = '', savedName = '', orderId = '') => {
+  const order = orderId ? store.get(orderId) : null;
+  const clearHref = order ? `/counties?order=${encodeURIComponent(order.id)}` : '/counties';
+  const matching = countySources.list(county);
+  const saved = savedName
+    ? matching.find((source) => source.name.toLowerCase() === savedName.trim().toLowerCase())
+    : null;
+  const sources = saved ? [saved, ...matching.filter((source) => source !== saved)] : matching;
+  const rows = sources.slice(0, 5).map(countySourceRow).join('\n');
+  const moreRows = sources.slice(5).map(countySourceRow).join('\n');
+  const more = sources.length - 5;
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>County records sources</title>
+<style>
+  :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f6f7f9; color: #16181d; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  a { color: #1f5eff; }
+  .back-links { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 20px; }
+  h1 { font-size: 1.6rem; margin: 0 0 8px; }
+  section { background: #fff; border: 1px solid #dde1e7; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  h2 { font-size: 1rem; margin: 0 0 12px; }
+  form { display: grid; gap: 10px; }
+  label { display: grid; gap: 4px; font-size: .85rem; color: #4a5160; }
+  input { font: inherit; padding: 8px 10px; border: 1px solid #c6ccd6; border-radius: 6px; width: 100%; min-width: 0; background: #fff; color: inherit; }
+  button { font: inherit; padding: 8px 12px; border: 0; border-radius: 6px; background: #1f5eff; color: #fff; cursor: pointer; }
+  button.text-button { background: none; color: #1f5eff; padding: 8px 0; }
+  form.filter { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-bottom: 12px; }
+  form.filter label { flex: 1 1 180px; }
+  form.filter button { width: auto; }
+  .clear-filter { align-self: center; }
+  .confirmation { margin: 0 0 12px; color: #17733a; font-weight: 600; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  .directory-source { border-top: 1px solid #e6e9ef; padding-top: 12px; }
+  .directory-source:first-child { border-top: 0; padding-top: 0; }
+  .source-main { display: grid; gap: 4px; min-width: 0; }
+  .source-main a { overflow-wrap: anywhere; }
+  .source-main span, .source-main p { color: #4a5160; margin: 0; font-size: .85rem; overflow-wrap: anywhere; }
+  .source-main .guidance { color: #16181d; }
+  .empty { margin: 0; color: #4a5160; }
+  .error { min-height: 1.2em; margin: 8px 0 0; color: #b42318; }
+  @media (min-width: 600px) { form { grid-template-columns: 1fr 1fr; align-items: end; } form .wide { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="back-links">${order ? `<a href="/titles/${escape(order.id)}">← Back to order</a>` : ''}<a href="/">All title orders</a></div>
+  <h1>County records sources</h1>
+  <section>
+    <h2>Add or update a source</h2>
+    <form id="source-form">
+      <label>County<input name="county" required></label>
+      <label>Source name<input name="name" required></label>
+      <label class="wide">URL<input name="url" type="url" required></label>
+      <label class="wide">Coverage note<input name="coverageNote"></label>
+      <label class="wide">Retrieval guidance<input name="retrievalGuidance"></label>
+      <button type="submit" class="wide">Save source</button>
+      <p class="error" id="error" role="status"></p>
+    </form>
+  </section>
+  <section>
+    <h2>${county ? `${escape(county)} County sources` : 'All sources'}</h2>
+    <form class="filter" method="get" action="/counties">
+      ${order ? `<input type="hidden" name="order" value="${escape(order.id)}">` : ''}
+      <label>County filter<input name="county" value="${escape(county)}" placeholder="Travis"></label>
+      <button type="submit">Filter</button>
+      ${county ? `<a class="clear-filter" href="${escape(clearHref)}">Clear</a>` : ''}
+    </form>
+    ${saved ? `<p class="confirmation" id="source-saved" role="status">Saved ${escape(saved.name)} for ${escape(saved.county)} County.</p>` : ''}
+    ${rows ? `<ul class="sources" id="directory-source-list">${rows}</ul>${more > 0 ? `<template id="more-directory-sources">${moreRows}</template>
+    <button type="button" class="text-button" id="toggle-directory-sources" aria-expanded="false">Show ${more} more</button>` : ''}` : `<p class="empty">${county ? 'No sources saved for this county yet.' : 'No county sources yet. Add the first source above.'}</p>`}
+  </section>
+</main>
+<script>
+  const orderId = new URLSearchParams(location.search).get('order');
+  const form = document.getElementById('source-form');
+  const error = document.getElementById('error');
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    error.textContent = '';
+    const response = await fetch('/api/county-sources', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+    const body = await response.json().catch(() => ({}));
+    if (response.ok && body.source) {
+      const next = new URLSearchParams({ county: body.source.county, saved: body.source.name });
+      if (orderId) next.set('order', orderId);
+      location.href = '/counties?' + next.toString();
+      return;
+    }
+    error.textContent = body.error ?? 'Check the source, then save again.';
+  });
+  const directoryList = document.getElementById('directory-source-list');
+  const moreDirectorySources = document.getElementById('more-directory-sources');
+  const toggleDirectorySources = document.getElementById('toggle-directory-sources');
+  if (toggleDirectorySources) {
+    toggleDirectorySources.addEventListener('click', () => {
+      if (toggleDirectorySources.getAttribute('aria-expanded') === 'true') {
+        while (directoryList.children.length > 5) directoryList.lastElementChild.remove();
+        toggleDirectorySources.textContent = 'Show ' + moreDirectorySources.content.children.length + ' more';
+        toggleDirectorySources.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      directoryList.append(moreDirectorySources.content.cloneNode(true));
+      toggleDirectorySources.textContent = 'Show fewer';
+      toggleDirectorySources.setAttribute('aria-expanded', 'true');
+    });
+  }
 </script>
 </body>
 </html>`;
@@ -586,7 +754,7 @@ const homePage = () => {
   </section>
   <section>
     <h2>Title orders</h2>
-    <p><a href="/import">Import orders from CSV</a></p>
+    <p><a href="/counties">County records sources</a> · <a href="/import">Import orders from CSV</a></p>
     ${rows ? `<ul class="orders" id="orders-list">${rows}</ul>${more > 0 ? `<template id="more-orders">${moreRows}</template>
     <button type="button" class="text-button" id="toggle-orders" aria-expanded="false">Show ${more} more</button>` : ''}` : '<p class="empty">No title orders yet.</p>'}
   </section>
@@ -726,6 +894,12 @@ const server = createServer(async (request, response) => {
     response.end(importPage());
     return;
   }
+  if (request.method === 'GET' && path === '/counties') {
+    const params = new URL(request.url ?? '/', 'http://127.0.0.1').searchParams;
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end(countyPage(params.get('county') ?? '', params.get('saved') ?? '', params.get('order') ?? ''));
+    return;
+  }
   if (request.method === 'GET' && path === '/healthz') return sendJson(response, 200, { ok: true, commit: process.env.MAINWORKS_SERVED_COMMIT });
   const detail = /^\/titles\/([^/]+)$/.exec(path);
   if (request.method === 'GET' && detail) {
@@ -736,7 +910,7 @@ const server = createServer(async (request, response) => {
       return;
     }
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    response.end(detailPage(title));
+    response.end(detailPage(title, countySources.list(title.county)));
     return;
   }
   if (request.method === 'GET' && path === '/api/titles') {
@@ -763,6 +937,13 @@ const server = createServer(async (request, response) => {
     const saved = modelConfig.set(body);
     if (saved.error) return sendJson(response, 400, { error: saved.error });
     return sendJson(response, 200, { model: saved.config });
+  }
+  if (request.method === 'POST' && path === '/api/county-sources') {
+    const body = await readJson(request);
+    if (body === null) return sendJson(response, 400, { error: 'Send a JSON body with a county, source name and URL.' });
+    const saved = countySources.save(body);
+    if (saved.error) return sendJson(response, 400, { error: saved.error });
+    return sendJson(response, 201, { source: saved.source });
   }
   const single = /^\/api\/titles\/([^/]+)$/.exec(path);
   if (request.method === 'GET' && single) {
