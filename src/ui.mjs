@@ -1,5 +1,3 @@
-import { sharedStyles } from './styles.mjs';
-
 export const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]
 ));
@@ -10,7 +8,7 @@ const navigation = [
   ['import', '/import', 'Import'],
 ];
 
-export const appShell = ({ title, heading, headingId = '', description, active, content, script = '' }) => {
+export const appShell = ({ title, heading, description, active, headingId = '', content, script = '' }) => {
   const links = navigation
     .map(([key, href, label]) => `<a class="nav-link" href="${href}"${active === key ? ' aria-current="page"' : ''}>${label}</a>`)
     .join('\n      ');
@@ -20,7 +18,7 @@ export const appShell = ({ title, heading, headingId = '', description, active, 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)} · Title Production</title>
-<style>${sharedStyles}</style>
+<link rel="stylesheet" href="/styles.css">
 </head>
 <body>
 <a class="skip-link" href="#main-content">Skip to content</a>
