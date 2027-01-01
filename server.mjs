@@ -1,14 +1,16 @@
 import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { CSV_TEMPLATE, importTitleOrders } from './src/title-import.mjs';
 import { acceptExtraction, extractDocument, extractionFieldLabels, openModelConfig, rejectExtraction } from './src/title-extraction.mjs';
 import { openCountySourceStore } from './src/county-sources.mjs';
-import { designStyles } from './src/styles.mjs';
 import { buildDocumentChecklist, defaultDocumentChecklist, listDocumentItems, maxDocumentFileSize, missingDocumentCount, openTitleStore, titleStatuses } from './src/titles.mjs';
+import { appShell, escapeHtml as escape } from './src/ui.mjs';
 
 const port = Number(process.env.PORT || process.env.MAINWORKS_E2E_SERVE_PORT || 43911);
 const store = openTitleStore(process.env.TITLE_DATA_FILE || undefined);
 const modelConfig = openModelConfig();
 const countySources = openCountySourceStore();
+const styles = readFileSync(new URL('./public/styles.css', import.meta.url));
 
 const sendJson = (response, status, body) => {
   response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
@@ -55,11 +57,8 @@ const readUpload = async (request) => {
   }
 };
 
-const escape = (value) => String(value).replace(/[&<>"']/g, (character) => (
-  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]
-));
-
 const transactionLabel = (type) => (type ? `${type.charAt(0).toUpperCase()}${type.slice(1)}` : '');
+const statusBadge = (status) => `<span class="badge status-${escape(status)}">${escape(transactionLabel(status))}</span>`;
 
 const orderRow = (title) => {
   const missing = missingDocumentCount(title);
@@ -71,8 +70,8 @@ const orderRow = (title) => {
     <span class="meta">${missing} missing document${missing === 1 ? '' : 's'}</span>
   </div>
   ${title.status === 'open'
-    ? `<div class="order-side"><span class="status open">Open</span><form class="complete" data-id="${escape(title.id)}"><button type="submit">Mark complete</button></form></div>`
-    : `<div class="order-side"><span class="status ${title.status === 'complete' ? 'done' : 'open'}">${escape(transactionLabel(title.status))}</span></div>`}
+    ? `<div class="order-side">${statusBadge(title.status)}<form class="complete" data-id="${escape(title.id)}"><button type="submit" class="secondary">Mark complete</button></form></div>`
+    : `<div class="order-side">${statusBadge(title.status)}</div>`}
 </li>`;
 };
 
@@ -86,6 +85,7 @@ const activityTitle = (entry) => {
   return transactionLabel(entry.status);
 };
 const activityRow = (entry) => `<li class="activity-entry"><div class="activity-meta"><strong>${escape(activityTitle(entry))}</strong><time datetime="${escape(entry.at)}">${escape(entry.at)}</time></div>${entry.note ? `<p class="note">${escape(entry.note)}</p>` : ''}</li>`;
+
 const fileSize = (bytes) => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.ceil(bytes / 1024))} KB`;
 const fileTypeLabel = (type) => ({ 'application/pdf': 'PDF', 'image/png': 'PNG', 'image/jpeg': 'JPEG' }[type] ?? type);
 const confidenceLabel = (value) => `${Math.round(Number(value ?? 0) * 100)}%`;
@@ -185,119 +185,26 @@ const detailPage = (title, sources) => {
   const documentRows = items.slice(0, 5).map((item) => documentItemRow(item, title.id, documentFor(item))).join('\n');
   const moreDocumentRows = items.slice(5).map((item) => documentItemRow(item, title.id, documentFor(item))).join('\n');
   const moreDocuments = items.length - 5;
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escape(title.fileNumber ?? title.property)} · Title Production</title>
-<style>
-  ${designStyles}
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--color-surface); color: var(--color-text); font-family: var(--font-body); font-size: var(--font-size-body); line-height: 1.5; }
-  main { max-width: 960px; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-8); }
-  a { color: var(--color-accent); }
-  a:hover { color: var(--color-accent-hover); }
-  .back { display: inline-flex; align-items: center; min-height: 40px; margin-bottom: var(--space-4); }
-  h1 { font-size: var(--font-size-xl); line-height: 1.25; margin: 0 0 var(--space-1); overflow-wrap: anywhere; }
-  .file-number { margin: 0 0 var(--space-6); color: var(--color-muted); }
-  section { min-width: 0; background: var(--color-raised); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-4); margin-bottom: var(--space-4); box-shadow: var(--shadow-sm); }
-  h2 { font-size: var(--font-size-lg); margin: 0 0 var(--space-3); }
-  .section-note { margin: 0 0 var(--space-4); color: var(--color-muted); font-size: var(--font-size-sm); }
-  .current { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); }
-  .current h2 { margin: 0; }
-  .status { font-weight: 650; color: var(--color-success); }
-  form { display: grid; gap: var(--space-3); }
-  label { display: grid; gap: var(--space-1); min-width: 0; color: var(--color-muted); font-size: var(--font-size-sm); font-weight: 600; }
-  input, select, textarea { font: inherit; width: 100%; min-width: 0; min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-raised); color: var(--color-text); }
-  textarea { min-height: 88px; resize: vertical; }
-  .wide { grid-column: 1 / -1; }
-  input[type="file"] { padding: 3px; }
-  input[type="file"]::file-selector-button { min-height: 32px; margin-right: var(--space-2); padding: 4px 10px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-raised); color: var(--color-accent); font: inherit; cursor: pointer; }
-  button, .button { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-accent); border-radius: var(--radius-sm); background: var(--color-accent); color: var(--color-raised); font: inherit; font-weight: 600; cursor: pointer; justify-self: start; text-decoration: none; }
-  button:hover, .button:hover { background: var(--color-accent-hover); color: var(--color-raised); }
-  button.secondary, .button.secondary { background: var(--color-raised); color: var(--color-accent); border-color: var(--color-border); }
-  button.secondary:hover, .button.secondary:hover { background: var(--color-accent-soft); color: var(--color-accent); }
-  button.danger { background: var(--color-raised); color: var(--color-danger); border-color: var(--color-border); }
-  button.danger:hover { background: var(--color-danger-soft); color: var(--color-danger); }
-  button.text-button { background: none; color: var(--color-accent); border-color: transparent; padding: var(--space-2) 0; }
-  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; box-shadow: var(--shadow-focus); }
-  button:disabled { opacity: 0.65; cursor: wait; }
-  dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-4); margin: 0; }
-  dl div { min-width: 0; }
-  dt { color: var(--color-muted); font-size: var(--font-size-sm); margin-bottom: var(--space-1); }
-  dd { margin: 0; overflow-wrap: anywhere; }
-  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
-  li { border-top: 1px solid var(--color-border); padding-top: var(--space-3); }
-  li:first-child { border-top: 0; padding-top: 0; }
-  .section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }
-  .section-head h2 { margin: 0; }
-  .checklist-summary { color: var(--color-muted); font-size: var(--font-size-sm); font-weight: 600; }
-  .document-status { display: inline-flex; flex: none; align-items: center; border-radius: 999px; padding: 2px 10px; font-size: 0.8rem; font-weight: 650; white-space: nowrap; }
-  .document-status.received { color: var(--color-success); background: var(--color-success-soft); }
-  .document-status.missing { color: var(--color-warning); background: var(--color-warning-soft); }
-  #document-form { margin-bottom: var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px solid var(--color-border); }
-  .document-entry { overflow-wrap: anywhere; min-width: 0; }
-  .document-head { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
-  .document-head strong { min-width: 0; overflow-wrap: anywhere; }
-  .document-file { display: grid; gap: var(--space-1); margin-top: var(--space-2); color: var(--color-muted); }
-  .document-filename { color: var(--color-text); font-weight: 600; overflow-wrap: anywhere; }
-  .document-meta { font-size: var(--font-size-sm); overflow-wrap: anywhere; }
-  .document-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
-  .document-actions form { display: block; }
-  .document-entry time { display: block; margin-top: var(--space-1); color: var(--color-muted); font-size: var(--font-size-sm); }
-  .document-meta time { display: inline; margin: 0; }
-  .row-error { color: var(--color-danger); font-size: var(--font-size-sm); }
-  .activity-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1) var(--space-3); }
-  time { color: var(--color-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
-  .note { margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
-  .empty { margin: 0; color: var(--color-muted); }
-  .error { min-height: 1.2em; margin: 0; color: var(--color-danger); font-size: var(--font-size-sm); }
-  ul.sources { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
-  li.source { border-top: 1px solid var(--color-border); padding-top: var(--space-3); min-width: 0; }
-  .document-extract { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-2); }
-  .document-extract form { display: block; }
-  .meta { color: var(--color-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
-  .extraction-panel { display: grid; gap: var(--space-2); margin-top: var(--space-3); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); }
-  .extraction-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
-  .extraction-head h3 { margin: 0; font-size: 0.95rem; }
-  .badge { display: inline-flex; align-items: center; min-height: 24px; padding: 2px 8px; border-radius: 999px; background: var(--color-accent-soft); color: var(--color-accent); font-size: 0.8rem; font-weight: 600; overflow-wrap: anywhere; }
-  .badge.accepted { background: var(--color-success-soft); color: var(--color-success); }
-  .badge.rejected { background: var(--color-danger-soft); color: var(--color-danger); }
-  .extraction-fields { gap: var(--space-2); }
-  .extraction-fields li { border-top: 1px solid var(--color-border); padding-top: var(--space-2); }
-  .extraction-fields li:first-child { border-top: 1px solid var(--color-border); padding-top: var(--space-2); }
-  .extraction-field { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2) var(--space-3); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-raised); }
-  .field-main { display: grid; flex: 1 1 220px; gap: 2px; min-width: 0; }
-  .field-label { color: var(--color-muted); font-size: 0.8rem; }
-  .field-value { overflow-wrap: anywhere; }
-  .citation { margin: var(--space-1) 0 0; padding-left: var(--space-2); border-left: 2px solid var(--color-border); color: var(--color-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
-  .citation .page { color: var(--color-text); white-space: nowrap; }
-  .field-side { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-  .confidence { color: var(--color-muted); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
-  .status-message { min-height: 1.2em; margin: var(--space-2) 0 0; color: var(--color-success); }
-  .status-message.error { color: var(--color-danger); }
-  li.source:first-child { border-top: 0; padding-top: 0; }
-  li.source p { margin: var(--space-1) 0 0; color: var(--color-muted); overflow-wrap: anywhere; }
-  li.source .guidance { color: var(--color-text); }
-  .source-manage { margin: var(--space-3) 0 0; }
-  .next-action { display: inline-block; margin-top: var(--space-2); }
-  @media (min-width: 600px) {
-    main { padding: var(--space-8) var(--space-6) 48px; }
-    section { padding: var(--space-6); }
-    form { grid-template-columns: 1fr 1fr auto; align-items: end; }
-    .error { grid-column: 1 / -1; }
-  }
-</style>
-</head>
-<body>
-<main>
-  <a class="back" href="/">← All title orders</a>
-  <h1 id="order-property">${escape(title.property)}</h1>
-  <p class="file-number">${escape(title.fileNumber ?? '')}</p>
-  <section>
-    <div class="current"><h2>Current status</h2><span class="status">${escape(transactionLabel(title.status))}</span></div>
-    <form id="status-form">
+  const content = `
+  <section class="card">
+    <h2>Details</h2>
+    <dl>
+      ${detailRow('File number', title.fileNumber)}
+      ${detailRow('County', `${title.county} County`, 'county')}
+      ${detailRow('Parcel ID', title.parcelId, 'parcelId')}
+      ${detailRow('Legal description', title.legalDescription, 'legalDescription')}
+      ${detailRow('Transaction type', transactionLabel(title.transactionType) || null, 'transactionType')}
+      ${detailRow('Buyer', title.buyer, 'buyer')}
+      ${detailRow('Seller', title.seller, 'seller')}
+      ${detailRow('Lender', title.lender, 'lender')}
+      ${detailRow('Loan amount', title.loanAmount, 'loanAmount')}
+      ${detailRow('Sales price', title.salesPrice, 'salesPrice')}
+      ${detailRow('Closing date', title.closingDate, 'closingDate')}
+    </dl>
+  </section>
+  <section class="card">
+    <div class="current"><h2>Current status</h2>${statusBadge(title.status)}</div>
+    <form id="status-form" class="form-grid">
       <label>Move to
         <select name="status">${titleStatuses.map((status) => `<option value="${status}"${status === title.status ? ' selected' : ''}>${transactionLabel(status)}</option>`).join('')}</select>
       </label>
@@ -311,8 +218,12 @@ const detailPage = (title, sources) => {
       <h2>Document checklist</h2>
       <span class="checklist-summary">${receivedRequired} of ${checklist.length} required received</span>
     </div>
-    <p class="section-note">Upload a PDF, PNG, JPG or JPEG up to 10 MB, or leave the file blank to add a missing document. A matching checklist item becomes received.</p>
-    <form id="document-form" enctype="multipart/form-data">
+    <p class="section-note">Upload a PDF, PNG, JPG or JPEG up to 10 MB, or add a missing document by name. A matching checklist item becomes received.</p>
+    <ul class="documents" id="documents-list">${documentRows}</ul>${moreDocuments > 0 ? `<template id="more-documents">${moreDocumentRows}</template>
+    <button type="button" class="text-button" id="toggle-documents" aria-expanded="false">Show ${moreDocuments} more</button>` : ''}
+    <p class="status-message" id="extraction-status" role="status" aria-live="polite"></p>
+    <h3 class="subsection-title">Add or upload a document</h3>
+    <form id="document-form" class="form-grid" enctype="multipart/form-data">
       <label>Document name<input name="documentName" list="checklist-names" placeholder="Order package"></label>
       <datalist id="checklist-names">${defaultDocumentChecklist.map((name) => `<option value="${escape(name)}"></option>`).join('')}</datalist>
       <label>File<input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.txt,.md"></label>
@@ -320,38 +231,20 @@ const detailPage = (title, sources) => {
       <button type="submit">Add document</button>
       <p class="error" id="document-error" role="status" aria-live="polite"></p>
     </form>
-    <p class="status-message" id="extraction-status" role="status" aria-live="polite"></p>
-    <ul class="documents" id="documents-list">${documentRows}</ul>${moreDocuments > 0 ? `<template id="more-documents">${moreDocumentRows}</template>
-    <button type="button" class="text-button" id="toggle-documents" aria-expanded="false">Show ${moreDocuments} more</button>` : ''}
-  </section>
-  <section>
-    <h2>Details</h2>
-    <dl>
-      ${detailRow('County', `${title.county} County`, 'county')}
-      ${detailRow('Parcel ID', title.parcelId, 'parcelId')}
-      ${detailRow('Legal description', title.legalDescription, 'legalDescription')}
-      ${detailRow('Transaction type', transactionLabel(title.transactionType) || null, 'transactionType')}
-      ${detailRow('Buyer', title.buyer, 'buyer')}
-      ${detailRow('Seller', title.seller, 'seller')}
-      ${detailRow('Lender', title.lender, 'lender')}
-      ${detailRow('Loan amount', title.loanAmount, 'loanAmount')}
-      ${detailRow('Sales price', title.salesPrice, 'salesPrice')}
-      ${detailRow('Closing date', title.closingDate, 'closingDate')}
-    </dl>
   </section>
   <section>
     <h2>County sources</h2>
     ${sources.length ? `<ul class="sources" id="county-source-list">${sourceRows}</ul>${moreSources > 0 ? `<template id="more-county-sources">${moreSourceRows}</template>
-    <button type="button" class="text-button" id="toggle-county-sources" aria-expanded="false">Show ${moreSources} more</button>` : ''}<p class="source-manage"><a href="${escape(countyDirectoryHref)}">Manage ${escape(title.county)} County sources</a></p>` : `<p class="empty">No sources saved for ${escape(title.county)} County yet.</p>
+    <button type="button" class="text-button" id="toggle-county-sources" aria-expanded="false">Show ${moreSources} more</button>` : ''}<p class="source-manage"><a href="${escape(countyDirectoryHref)}">Manage ${escape(title.county)} County sources</a></p>` : `<p class="empty-state">No sources saved for ${escape(title.county)} County yet.</p>
     <a class="next-action" href="${escape(countyDirectoryHref)}">Add a source for ${escape(title.county)} County</a>`}
   </section>
-  <section id="activity">
+  <section class="card" id="activity">
     <h2>Activity</h2>
     ${activity.length ? `<ul class="activity" id="activity-list">${rows}</ul>${more > 0 ? `<template id="more-activity">${moreRows}</template>
-    <button type="button" class="text-button" id="toggle-activity" aria-expanded="false">Show ${more} more</button>` : ''}` : '<p class="empty">No activity yet.</p>'}
+    <button type="button" class="text-button" id="toggle-activity" aria-expanded="false">Show ${more} more</button>` : ''}` : '<p class="empty-state">No activity yet.</p>'}
   </section>
-</main>
-<script>
+`;
+  const script = `
   const form = document.getElementById('status-form');
   const error = document.getElementById('error');
   form.addEventListener('submit', async (event) => {
@@ -496,6 +389,17 @@ const detailPage = (title, sources) => {
     fileInput.focus();
   });
   document.addEventListener('submit', async (event) => {
+    const deleted = event.target.closest('form.delete-document');
+    if (deleted) {
+      event.preventDefault();
+      const rowError = deleted.querySelector('.row-error');
+      if (rowError) rowError.textContent = '';
+      const response = await fetch('/api/titles/${escape(title.id)}/documents/' + deleted.dataset.index, { method: 'DELETE' });
+      if (response.ok) { location.reload(); return; }
+      const body = await response.json().catch(() => ({}));
+      if (rowError) rowError.textContent = body.error ?? 'The file was not deleted. Try again.';
+      return;
+    }
     const received = event.target.closest('form.receive-document');
     if (received) {
       event.preventDefault();
@@ -620,17 +524,6 @@ const detailPage = (title, sources) => {
     renderActivity(body.title.activity);
     showExtractionStatus('Added ' + label + ' to the order.');
   });
-  document.addEventListener('submit', async (event) => {
-    const deleted = event.target.closest('form.delete-document');
-    if (!deleted) return;
-    event.preventDefault();
-    const rowError = deleted.querySelector('.row-error');
-    if (rowError) rowError.textContent = '';
-    const response = await fetch('/api/titles/${escape(title.id)}/documents/' + deleted.dataset.index, { method: 'DELETE' });
-    if (response.ok) { location.reload(); return; }
-    const body = await response.json().catch(() => ({}));
-    if (rowError) rowError.textContent = body.error ?? 'The file was not deleted. Try again.';
-  });
   const documentsList = document.getElementById('documents-list');
   const moreDocuments = document.getElementById('more-documents');
   const toggleDocuments = document.getElementById('toggle-documents');
@@ -663,9 +556,16 @@ const detailPage = (title, sources) => {
       toggleCountySources.setAttribute('aria-expanded', 'true');
     });
   }
-</script>
-</body>
-</html>`;
+`;
+  return appShell({
+    title: title.fileNumber ?? title.property,
+    heading: title.property,
+    headingId: 'order-property',
+    description: 'Review the order status, documents and activity.',
+    active: 'worklist',
+    content,
+    script,
+  });
 };
 
 const countySourceRow = (source) => `<li class="directory-source">
@@ -688,61 +588,9 @@ const countyPage = (county = '', savedName = '', orderId = '') => {
   const rows = sources.slice(0, 5).map(countySourceRow).join('\n');
   const moreRows = sources.slice(5).map(countySourceRow).join('\n');
   const more = sources.length - 5;
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>County records sources</title>
-<style>
-  :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: #f6f7f9; color: #16181d; }
-  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
-  a { color: #1f5eff; }
-  .back-links { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 20px; }
-  h1 { font-size: 1.6rem; margin: 0 0 8px; }
-  section { background: #fff; border: 1px solid #dde1e7; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
-  h2 { font-size: 1rem; margin: 0 0 12px; }
-  form { display: grid; gap: 10px; }
-  label { display: grid; gap: 4px; font-size: .85rem; color: #4a5160; }
-  input { font: inherit; padding: 8px 10px; border: 1px solid #c6ccd6; border-radius: 6px; width: 100%; min-width: 0; background: #fff; color: inherit; }
-  button { font: inherit; padding: 8px 12px; border: 0; border-radius: 6px; background: #1f5eff; color: #fff; cursor: pointer; }
-  button.text-button { background: none; color: #1f5eff; padding: 8px 0; }
-  form.filter { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-bottom: 12px; }
-  form.filter label { flex: 1 1 180px; }
-  form.filter button { width: auto; }
-  .clear-filter { align-self: center; }
-  .confirmation { margin: 0 0 12px; color: #17733a; font-weight: 600; }
-  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-  .directory-source { border-top: 1px solid #e6e9ef; padding-top: 12px; }
-  .directory-source:first-child { border-top: 0; padding-top: 0; }
-  .source-main { display: grid; gap: 4px; min-width: 0; }
-  .source-main a { overflow-wrap: anywhere; }
-  .source-main span, .source-main p { color: #4a5160; margin: 0; font-size: .85rem; overflow-wrap: anywhere; }
-  .source-main .guidance { color: #16181d; }
-  .empty { margin: 0; color: #4a5160; }
-  .error { min-height: 1.2em; margin: 8px 0 0; color: #b42318; }
-  @media (min-width: 600px) { form { grid-template-columns: 1fr 1fr; align-items: end; } form .wide { grid-column: 1 / -1; } }
-</style>
-</head>
-<body>
-<main>
-  <div class="back-links">${order ? `<a href="/titles/${escape(order.id)}">← Back to order</a>` : ''}<a href="/">All title orders</a></div>
-  <h1>County records sources</h1>
-  <section>
-    <h2>Add or update a source</h2>
-    <form id="source-form">
-      <label>County<input name="county" required></label>
-      <label>Source name<input name="name" required></label>
-      <label class="wide">URL<input name="url" type="url" required></label>
-      <label class="wide">Coverage note<input name="coverageNote"></label>
-      <label class="wide">Retrieval guidance<input name="retrievalGuidance"></label>
-      <button type="submit" class="wide">Save source</button>
-      <p class="error" id="error" role="status"></p>
-    </form>
-  </section>
-  <section>
+  const content = `
+  ${order ? `<p class="back-link"><a href="/titles/${escape(order.id)}">← Back to order</a></p>` : ''}
+  <section class="card">
     <h2>${county ? `${escape(county)} County sources` : 'All sources'}</h2>
     <form class="filter" method="get" action="/counties">
       ${order ? `<input type="hidden" name="order" value="${escape(order.id)}">` : ''}
@@ -752,10 +600,22 @@ const countyPage = (county = '', savedName = '', orderId = '') => {
     </form>
     ${saved ? `<p class="confirmation" id="source-saved" role="status">Saved ${escape(saved.name)} for ${escape(saved.county)} County.</p>` : ''}
     ${rows ? `<ul class="sources" id="directory-source-list">${rows}</ul>${more > 0 ? `<template id="more-directory-sources">${moreRows}</template>
-    <button type="button" class="text-button" id="toggle-directory-sources" aria-expanded="false">Show ${more} more</button>` : ''}` : `<p class="empty">${county ? 'No sources saved for this county yet.' : 'No county sources yet. Add the first source above.'}</p>`}
+    <button type="button" class="text-button" id="toggle-directory-sources" aria-expanded="false">Show ${more} more</button>` : ''}` : `<p class="empty-state">${county ? 'No sources saved for this county yet.' : 'No county sources yet.'}</p>`}
   </section>
-</main>
-<script>
+  <section class="card">
+    <h2>Add or update a source</h2>
+    <form id="source-form" class="form-grid">
+      <label>County<input name="county" required></label>
+      <label>Source name<input name="name" required></label>
+      <label class="wide">URL<input name="url" type="url" required></label>
+      <label class="wide">Coverage note<input name="coverageNote"></label>
+      <label class="wide">Retrieval guidance<input name="retrievalGuidance"></label>
+      <button type="submit" class="wide">Save source</button>
+      <p class="error" id="error" role="status"></p>
+    </form>
+  </section>
+`;
+  const script = `
   const orderId = new URLSearchParams(location.search).get('order');
   const form = document.getElementById('source-form');
   const error = document.getElementById('error');
@@ -788,9 +648,14 @@ const countyPage = (county = '', savedName = '', orderId = '') => {
       toggleDirectorySources.setAttribute('aria-expanded', 'true');
     });
   }
-</script>
-</body>
-</html>`;
+`;
+  return appShell({
+    title: 'County records sources',
+    heading: 'County records sources',
+    description: 'Keep county offices and records sites in one shared directory.',
+    content,
+    script,
+  });
 };
 
 const homePage = () => {
@@ -800,63 +665,20 @@ const homePage = () => {
   const rows = titles.slice(0, 5).map(orderRow).join('\n');
   const moreRows = titles.slice(5).map(orderRow).join('\n');
   const more = titles.length - 5;
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Title Production</title>
-<style>
-  :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: #f6f7f9; color: #16181d; }
-  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
-  h1 { font-size: 1.6rem; margin: 0 0 4px; }
-  .lede { margin: 0 0 20px; color: #4a5160; }
-  .counts { display: flex; gap: 24px; margin: 0 0 24px; font-variant-numeric: tabular-nums; }
-  .counts strong { display: block; font-size: 1.4rem; }
-  .counts span { color: #4a5160; font-size: .85rem; }
-  section { background: #fff; border: 1px solid #dde1e7; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
-  h2 { font-size: 1rem; margin: 0 0 12px; }
-  form.add { display: grid; gap: 10px; grid-template-columns: 1fr; }
-  label { display: grid; gap: 4px; font-size: .85rem; color: #4a5160; min-width: 0; }
-  input, select { font: inherit; padding: 8px 10px; border: 1px solid #c6ccd6; border-radius: 6px; width: 100%; min-width: 0; background: #fff; color: inherit; }
-  button { font: inherit; padding: 8px 12px; border: 0; border-radius: 6px; background: #1f5eff; color: #fff; cursor: pointer; }
-  button.text-button { background: none; color: #1f5eff; padding: 8px 0; }
-  form.add button { width: 100%; }
-  ul.orders { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-  li.order { display: flex; flex-wrap: wrap; gap: 8px 12px; justify-content: space-between; align-items: center; border: 1px solid #e6e9ef; border-radius: 8px; padding: 10px 12px; }
-  .order-main { display: grid; gap: 2px; min-width: 0; }
-  li.order strong { display: block; overflow-wrap: anywhere; }
-  .file-number { color: #1f5eff; font-size: .8rem; font-variant-numeric: tabular-nums; }
-  .meta { color: #4a5160; font-size: .85rem; overflow-wrap: anywhere; }
-  .order-side { display: flex; align-items: center; gap: 8px; }
-  .status { font-size: .85rem; }
-  .status.open { color: #4a5160; }
-  .status.done { color: #17733a; }
-  .empty { margin: 0; color: #4a5160; }
-  .error { min-height: 1.2em; margin: 8px 0 0; color: #b42318; }
-  .duplicates { margin-top: 12px; overflow-wrap: anywhere; }
-  .duplicates p { margin: 0 0 8px; font-weight: 600; }
-  .duplicates ul { margin: 0 0 8px; padding-left: 20px; }
-  @media (min-width: 600px) {
-    form.add { grid-template-columns: 1fr 1fr; align-items: end; }
-    form.add .wide { grid-column: 1 / -1; }
-    form.add button { width: auto; justify-self: start; }
-  }
-</style>
-</head>
-<body>
-<main>
-  <h1>Title Production</h1>
-  <p class="lede">Track every title order from intake to completion.</p>
+  const content = `
   <div class="counts">
     <div><strong>${open}</strong><span>open</span></div>
     <div><strong>${complete}</strong><span>complete</span></div>
   </div>
-  <section>
+  <section class="card" id="title-orders">
+    <h2>Title orders</h2>
+    <p class="section-links"><a href="/counties">County records sources</a></p>
+    ${rows ? `<ul class="orders" id="orders-list">${rows}</ul>${more > 0 ? `<template id="more-orders">${moreRows}</template>
+    <button type="button" class="text-button" id="toggle-orders" aria-expanded="false">Show ${more} more</button>` : ''}` : '<div class="empty-state"><p>No title orders yet.</p><a class="button secondary" href="#new-order">Add the first order</a></div>'}
+  </section>
+  <section class="card" id="new-order">
     <h2>Add a title order</h2>
-    <form class="add" id="add-form">
+    <form class="form-grid" id="add-form">
       <label class="wide">Property address<input name="property" placeholder="120 Main St" required></label>
       <label>County<input name="county" placeholder="Travis" required></label>
       <label>Transaction type
@@ -874,17 +696,11 @@ const homePage = () => {
       <label>Closing date<input name="closingDate" type="date"></label>
       <button type="submit" class="wide">Add order</button>
     </form>
-    <p class="error" id="error" role="status"></p>
+    <p class="error" id="error" role="status" aria-live="polite"></p>
     <div class="duplicates" id="duplicates" hidden></div>
   </section>
-  <section>
-    <h2>Title orders</h2>
-    <p><a href="/counties">County records sources</a> · <a href="/import">Import orders from CSV</a></p>
-    ${rows ? `<ul class="orders" id="orders-list">${rows}</ul>${more > 0 ? `<template id="more-orders">${moreRows}</template>
-    <button type="button" class="text-button" id="toggle-orders" aria-expanded="false">Show ${more} more</button>` : ''}` : '<p class="empty">No title orders yet.</p>'}
-  </section>
-</main>
-<script>
+`;
+  const script = `
   const form = document.getElementById('add-form');
   const error = document.getElementById('error');
   const duplicates = document.getElementById('duplicates');
@@ -908,6 +724,7 @@ const homePage = () => {
       }
       const addAnyway = document.createElement('button');
       addAnyway.type = 'button';
+      addAnyway.className = 'secondary';
       addAnyway.textContent = 'Add anyway';
       addAnyway.addEventListener('click', () => submitOrder(true));
       duplicates.replaceChildren(heading, list, addAnyway);
@@ -942,56 +759,37 @@ const homePage = () => {
     await fetch('/api/titles/' + encodeURIComponent(complete.dataset.id) + '/complete', { method: 'POST' });
     location.reload();
   });
-</script>
-</body>
-</html>`;
+`;
+  return appShell({
+    title: 'Title orders',
+    heading: 'Title workspace',
+    description: 'Track every title order from intake to completion.',
+    active: 'worklist',
+    content,
+    script,
+  });
 };
 
-const importPage = () => `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Import title orders</title>
-<style>
-  :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: #f6f7f9; color: #16181d; }
-  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
-  h1 { font-size: 1.6rem; margin: 0 0 4px; }
-  h2 { font-size: 1rem; margin: 0 0 12px; }
-  p { line-height: 1.5; }
-  .lede { margin: 0 0 20px; color: #4a5160; }
-  section { background: #fff; border: 1px solid #dde1e7; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
-  pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f6f7f9; padding: 12px; border-radius: 6px; font-size: .8rem; }
-  form { display: grid; gap: 12px; }
-  label { display: grid; gap: 4px; font-size: .85rem; color: #4a5160; }
-  textarea { font: inherit; padding: 10px; border: 1px solid #c6ccd6; border-radius: 6px; width: 100%; min-width: 0; resize: vertical; background: #fff; color: inherit; }
-  button { font: inherit; padding: 8px 12px; border: 0; border-radius: 6px; background: #1f5eff; color: #fff; cursor: pointer; justify-self: start; }
-  .error { min-height: 1.2em; margin: 0; color: #b42318; }
-</style>
-</head>
-<body>
-<main>
-  <h1>Import title orders</h1>
-  <p class="lede">Add every order in one CSV, or fix the row named in the error.</p>
-  <section>
+const importPage = () => {
+  const content = `
+  <section class="card">
+    <h2>Import CSV</h2>
+    <form id="import-form" class="form-grid">
+      <label class="wide" for="csv">CSV orders</label>
+      <textarea class="wide" id="csv" name="csv" rows="6" required>${CSV_TEMPLATE}</textarea>
+      <button type="submit">Import orders</button>
+      <p class="error" id="error" role="status"></p>
+    </form>
+  </section>
+  <section class="card">
     <h2>CSV template</h2>
     <p>Use this header and one order per row.</p>
     <pre id="csv-template">${CSV_TEMPLATE}</pre>
     <p>Property and county are required. Transaction type is purchase or refinance. Amounts are numbers of 0 or more. Closing date uses YYYY-MM-DD. Leave optional fields blank.</p>
   </section>
-  <section>
-    <form id="import-form">
-      <label for="csv">CSV orders</label>
-      <textarea id="csv" name="csv" rows="10" required>${CSV_TEMPLATE}</textarea>
-      <button type="submit">Import orders</button>
-      <p class="error" id="error" role="status"></p>
-    </form>
-  </section>
-  <p><a href="/">Back to title orders</a></p>
-</main>
-<script>
+
+`;
+  const script = `
   const form = document.getElementById('import-form');
   const error = document.getElementById('error');
   form.addEventListener('submit', async (event) => {
@@ -1002,13 +800,34 @@ const importPage = () => `<!doctype html>
     const body = await response.json().catch(() => ({}));
     error.textContent = body.error ?? 'Check the CSV, then import again.';
   });
-</script>
-</body>
-</html>`;
+`;
+  return appShell({
+    title: 'Import title orders',
+    heading: 'Import title orders',
+    description: 'Add every order in one CSV, or fix the row named in the error.',
+    active: 'import',
+    content,
+    script,
+  });
+};
+
+const notFoundPage = () => appShell({
+  title: 'Page not found',
+  heading: 'Page not found',
+  description: 'The page may have moved, or the title order may no longer be available.',
+  active: 'worklist',
+  content: '<section class="card empty-state"><p>Return to the worklist to choose a title order.</p><a class="button secondary" href="/">Open worklist</a></section>',
+});
 
 const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? '/', 'http://127.0.0.1');
   const path = url.pathname;
+
+  if (request.method === 'GET' && path === '/styles.css') {
+    response.writeHead(200, { 'content-type': 'text/css; charset=utf-8' });
+    response.end(styles);
+    return;
+  }
 
   if (request.method === 'GET' && path === '/') {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -1031,8 +850,8 @@ const server = createServer(async (request, response) => {
   if (request.method === 'GET' && detail) {
     const title = store.get(detail[1]);
     if (!title) {
-      response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
-      response.end('Not found\n');
+      response.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
+      response.end(notFoundPage());
       return;
     }
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -1168,8 +987,8 @@ const server = createServer(async (request, response) => {
     return sendJson(response, 200, { title });
   }
   if (path.startsWith('/api/')) return sendJson(response, 404, { error: 'Not found.' });
-  response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
-  response.end('Not found\n');
+  response.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
+  response.end(notFoundPage());
 });
 
 server.listen(port, '0.0.0.0', () => {
