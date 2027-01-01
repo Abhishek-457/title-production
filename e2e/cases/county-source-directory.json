@@ -1,0 +1,43 @@
+{
+  "id": "county-source-directory",
+  "title": "County records sources are maintained and linked from orders",
+  "description": "A source is added and updated by county plus name, filtered case-insensitively, and linked from its order detail page.",
+  "tags": [],
+  "target": "any",
+  "required": false,
+  "secrets": [],
+  "steps": [
+    {
+      "kind": "http",
+      "name": "the app answers health",
+      "method": "GET",
+      "path": "/healthz",
+      "status": 200,
+      "expect": [{ "path": "ok", "equals": true }]
+    },
+    {
+      "kind": "command",
+      "name": "a source is saved, updated once, shown in county results and linked from its order",
+      "run": "node e2e/run-county-source-directory.mjs",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "invalid sources answer 400 without adding a source",
+      "run": "node --input-type=module -e \"const root = new URL(process.env.TARGET_URL); const county = 'Invalid' + Date.now() + '-' + Math.random().toString(16).slice(2); const order = await (await fetch(new URL('/api/titles', root), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ property: '4 Proof Way', county }) })).json(); const source = { county, name: 'Bad Source', url: 'https://bad.example.com/' + order.title.id }; const invalid = [{ ...source, county: 7 }, { ...source, name: 7 }, { ...source, url: 7 }, { ...source, url: 'ftp://bad.example.com' }]; for (const body of invalid) { const response = await fetch(new URL('/api/county-sources', root), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); if (response.status !== 400) process.exit(1); } const detail = await (await fetch(new URL('/titles/' + order.title.id, root))).text(); if (detail.includes('Bad Source')) process.exit(1);\"",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "an order with no source shows an empty state and add-source link",
+      "run": "node --input-type=module -e \"const root = new URL(process.env.TARGET_URL); const county = 'Empty' + Date.now() + '-' + Math.random().toString(16).slice(2); const response = await fetch(new URL('/api/titles', root), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ property: '2 Proof Lane', county }) }); const { title } = await response.json(); const detail = await (await fetch(new URL('/titles/' + title.id, root))).text(); const section = /<section>\\s*<h2>County sources<\\/h2>[\\s\\S]*?<\\/section>/.exec(detail); const back = await (await fetch(new URL('/counties?county=' + county + '&order=' + title.id, root))).text(); if (!response.ok || !section || !section[0].includes('No sources saved for ' + county + ' County yet.') || !section[0].includes('<a class=\\\"next-action\\\" href=\\\"/counties?county=' + county + '&amp;order=' + title.id + '\\\">Add a source for ' + county + ' County</a>') || section[0].includes('Back to order') || !back.includes('<a href=\\\"/titles/' + title.id + '\\\">← Back to order</a>')) process.exit(1);\"",
+      "timeoutSeconds": 30
+    },
+    {
+      "kind": "command",
+      "name": "six sources collapse to five in the directory and order detail with a count that expands",
+      "run": "node e2e/run-county-source-directory-cap.mjs",
+      "timeoutSeconds": 30
+    }
+  ]
+}

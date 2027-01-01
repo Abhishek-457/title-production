@@ -44,6 +44,14 @@ assert.equal(reopened.response.status, 200, 'the order moves back to open');
 assert.equal(reopened.body.title.status, 'open', 'the inverse transition returns the order to open');
 const received = await post(`/api/titles/${title.id}/documents/0/received`);
 assert.equal(received.response.status, 200, 'the document is marked received');
+const sourceSaved = await post('/api/county-sources', {
+  county: 'Travis',
+  name: 'Travis County Clerk',
+  url: 'https://records.example.com/travis',
+  coverageNote: 'Deeds and liens',
+  retrievalGuidance: 'Search by grantor',
+});
+assert.equal(sourceSaved.response.status, 201, 'the workload saves a county source');
 
 const refused = await post(`/api/titles/${title.id}/status`, { status: 'funding' });
 assert.equal(refused.response.status, 400, 'an unknown stage is refused');
@@ -84,7 +92,7 @@ const checkPage = async ({ browser, width, name, path, heading, expectedStatus }
         surface: root.getPropertyValue('--color-surface').trim(),
         stylesheet: [...document.styleSheets].some((sheet) => sheet.href?.endsWith('/styles.css')),
         unlabelled: [...document.querySelectorAll('input, select, textarea')].filter((control) => (
-          !control.labels?.length && !control.getAttribute('aria-label') && !control.getAttribute('aria-labelledby')
+          control.type !== 'hidden' && !control.labels?.length && !control.getAttribute('aria-label') && !control.getAttribute('aria-labelledby')
         )).length,
         smallTargets: [...document.querySelectorAll('button, input, select, textarea')].filter((control) => (
           control.offsetParent !== null && control.getBoundingClientRect().height < 40
@@ -120,11 +128,20 @@ const checkPage = async ({ browser, width, name, path, heading, expectedStatus }
       assert.ok(text.includes('Warranty deed'), `the detail page shows the document at ${width}px`);
       assert.ok(text.includes('County search ordered'), `the detail page shows the activity at ${width}px`);
       assert.equal(await page.locator('main .badge').first().innerText(), 'Open', `the detail page shows the status badge at ${width}px`);
-      assert.equal((text.match(/Travis County/g) ?? []).length, 1, `the detail page shows the county once at ${width}px`);
-      assert.equal((text.match(new RegExp(title.fileNumber, 'g')) ?? []).length, 1, `the detail page shows the file number once at ${width}px`);
+      const facts = await page.evaluate(() => ({
+        lede: document.querySelector('.page-heading .lede')?.textContent ?? '',
+        rows: [...document.querySelectorAll('dl div')].map((row) => [row.querySelector('dt')?.textContent, row.querySelector('dd')?.textContent]),
+      }));
+      assert.ok(!facts.lede.includes('Travis County'), `the detail header does not repeat the county at ${width}px`);
+      assert.equal(facts.rows.filter(([label, value]) => label === 'County' && value === 'Travis County').length, 1, `the detail page shows the county once at ${width}px`);
+      assert.equal(facts.rows.filter(([label, value]) => label === 'File number' && value === title.fileNumber).length, 1, `the detail page shows the file number once at ${width}px`);
+      assert.ok(text.includes('Travis County Clerk'), `the detail page shows the county source at ${width}px`);
     }
     if (name === 'import') {
       assert.equal(await page.locator('textarea#csv').count(), 1, `the import page shows the CSV field at ${width}px`);
+    }
+    if (name === 'counties') {
+      assert.ok((await page.locator('main').innerText()).includes('Travis County Clerk'), `the county directory lists the saved source at ${width}px`);
     }
 
     await page.screenshot({ path: join(output, `${width}-${name}.png`), fullPage: true });
@@ -149,6 +166,7 @@ try {
   const pages = [
     ['import', '/import', 'Import title orders', 200],
     ['detail', `/titles/${title.id}`, title.property, 200],
+    ['counties', '/counties?county=Travis', 'County records sources', 200],
     ['notfound', '/missing-page', 'Page not found', 404],
     ['worklist', '/', 'Title workspace', 200],
   ];

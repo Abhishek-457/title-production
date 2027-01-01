@@ -1,7 +1,7 @@
 {
   "id": "title-ui-design-system",
   "title": "The shared title workspace shell works on phones and desktops",
-  "description": "A real order is created, moved through a stage and back, and given a document through the API, then the worklist, import, order detail and not-found pages are checked in Chromium at 390 and 1280 px. Every page uses the shared shell and design tokens, has one h1, labelled controls, keyboard-visible focus and no horizontal scroll; the worklist heading and first order sit above the fold at 1280x800, order detail shows each fact once, and full-page screenshots capture both widths.",
+  "description": "A real order is created, moved through a stage and back, given a document and linked to a county source through the API, then the worklist, import, order detail, county directory and not-found pages are checked in Chromium at 390 and 1280 px. Every page uses the shared shell and design tokens, has one h1, labelled controls, keyboard-visible focus and no horizontal scroll; the worklist heading and first order sit above the fold at 1280x800, order detail shows each fact once, and full-page screenshots capture both widths.",
   "tags": ["ui"],
   "target": "any",
   "required": false,
