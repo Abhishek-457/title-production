@@ -184,6 +184,11 @@ try {
         assert.equal(afterAccept.loanAmount, 420000);
         assert.equal(afterAccept.property, '456 Oak Ave');
       }
+      await page.evaluate(() => {
+        document.scrollingElement.style.scrollBehavior = 'auto';
+        document.scrollingElement.scrollTop = 0;
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      });
       await page.screenshot({ path: join(output, `order-detail-${width}.png`), fullPage: true });
     } finally {
       await page.close();
