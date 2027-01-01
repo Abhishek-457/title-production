@@ -114,6 +114,8 @@ export const validateTitleInput = (input) => {
   return {
     property,
     county,
+    parcelId: textOrNull(source.parcelId),
+    legalDescription: textOrNull(source.legalDescription),
     transactionType,
     buyer: textOrNull(source.buyer),
     seller: textOrNull(source.seller),
@@ -155,6 +157,7 @@ export const openTitleStore = (filePath = defaultTitlesFile) => {
 
   const nextId = () => `T-${highestNumber(titles.map((title) => title?.id), /^T-(\d+)$/) + 1}`;
   const nextFileNumber = () => `TP-${String(highestNumber(titles.map((title) => title?.fileNumber), /^TP-(\d+)$/) + 1).padStart(4, '0')}`;
+  const nextDocumentId = (title) => `D-${highestNumber((title.documents ?? []).map((document) => document?.id), /^D-(\d+)$/) + 1}`;
 
   const persist = () => {
     mkdirSync(dirname(filePath), { recursive: true });
@@ -176,12 +179,15 @@ export const openTitleStore = (filePath = defaultTitlesFile) => {
     return { title };
   };
 
-  const addDocument = (id, name) => {
+  const addDocument = (id, name, text) => {
     const title = titles.find((entry) => entry?.id === id);
     if (!title) return null;
     if (typeof name !== 'string' || !name.trim()) return { error: 'Add a document name.' };
     title.documents ??= [];
-    title.documents.push({ name: name.trim(), status: 'missing', receivedAt: null });
+    const document = { id: nextDocumentId(title), name: name.trim(), status: 'missing', receivedAt: null };
+    const body = typeof text === 'string' ? text.trim() : '';
+    if (body) document.text = body;
+    title.documents.push(document);
     persist();
     return { title };
   };
@@ -210,7 +216,7 @@ export const openTitleStore = (filePath = defaultTitlesFile) => {
     const explicitName = typeof input?.documentName === 'string' ? input.documentName.trim() : '';
     const name = explicitName || fileName.slice(0, -extension.length) || fileName;
     const existing = title.documents.find((entry) => typeof entry?.name === 'string' && normalize(entry.name) === normalize(name));
-    const document = existing ?? { name, status: 'missing', receivedAt: null };
+    const document = existing ?? { id: nextDocumentId(title), name, status: 'missing', receivedAt: null };
     const previousStorageName = document.file?.storageName;
     const storageName = `${randomUUID()}${extension}`;
     mkdirSync(documentsDirectory, { recursive: true });
@@ -252,6 +258,44 @@ export const openTitleStore = (filePath = defaultTitlesFile) => {
     return { title, document };
   };
 
+  const recordExtraction = (id, index, extraction, activity) => {
+    const title = titles.find((entry) => entry?.id === id);
+    const document = title?.documents?.[index];
+    if (!document) return null;
+    document.extraction = extraction;
+    title.activity ??= [];
+    title.activity.push(activity);
+    persist();
+    return { title, extraction };
+  };
+
+  const acceptExtraction = (id, index, fieldNames, patch, activity) => {
+    const title = titles.find((entry) => entry?.id === id);
+    const document = title?.documents?.[index];
+    if (!document?.extraction) return null;
+    Object.assign(title, patch);
+    for (const field of document.extraction.fields ?? []) {
+      if (fieldNames.includes(field.field)) field.decision = 'accepted';
+    }
+    title.activity ??= [];
+    title.activity.push(activity);
+    persist();
+    return { title, extraction: document.extraction };
+  };
+
+  const rejectExtraction = (id, index, fieldNames, activity) => {
+    const title = titles.find((entry) => entry?.id === id);
+    const document = title?.documents?.[index];
+    if (!document?.extraction) return null;
+    for (const field of document.extraction.fields ?? []) {
+      if (fieldNames.includes(field.field)) field.decision = 'rejected';
+    }
+    title.activity ??= [];
+    title.activity.push(activity);
+    persist();
+    return { title, extraction: document.extraction };
+  };
+
   return {
     list: () => titles.slice(),
     get: (id) => titles.find((title) => title?.id === id) ?? null,
@@ -278,6 +322,8 @@ export const openTitleStore = (filePath = defaultTitlesFile) => {
         fileNumber: nextFileNumber(),
         property: validated.property,
         county: validated.county,
+        parcelId: validated.parcelId,
+        legalDescription: validated.legalDescription,
         transactionType: validated.transactionType,
         buyer: validated.buyer,
         seller: validated.seller,
@@ -301,5 +347,8 @@ export const openTitleStore = (filePath = defaultTitlesFile) => {
     uploadDocument,
     readDocumentFile,
     deleteDocumentFile,
+    recordExtraction,
+    acceptExtraction,
+    rejectExtraction,
   };
 };
