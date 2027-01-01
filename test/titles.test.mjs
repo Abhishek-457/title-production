@@ -22,6 +22,8 @@ test('unit:title-order-store saves every intake field with a generated file numb
   const created = store.create({
     property: '456 Oak Ave',
     county: 'Travis',
+    parcelId: 'P-100',
+    legalDescription: 'Lot 7, Block 2',
     transactionType: 'refinance',
     buyer: 'Maya Chen',
     seller: 'Luis Ortega',
@@ -37,6 +39,8 @@ test('unit:title-order-store saves every intake field with a generated file numb
     fileNumber: 'TP-0001',
     property: '456 Oak Ave',
     county: 'Travis',
+    parcelId: 'P-100',
+    legalDescription: 'Lot 7, Block 2',
     transactionType: 'refinance',
     buyer: 'Maya Chen',
     seller: 'Luis Ortega',
@@ -58,14 +62,14 @@ test('unit:title-order-documents adds trimmed missing documents and persists the
   const created = store.create({ property: '18 Document Way', county: 'Travis' });
   const names = ['Warranty deed', 'Loan payoff', 'Owner affidavit', 'Tax certificate', 'HOA estoppel', 'Survey'];
 
-  for (const name of names) {
+  for (const [index, name] of names.entries()) {
     const added = store.addDocument(created.title.id, `  ${name}  `);
     assert.equal(added.error, undefined);
-    assert.deepEqual(added.title.documents.at(-1), { name, status: 'missing', receivedAt: null });
+    assert.deepEqual(added.title.documents.at(-1), { id: `D-${index + 1}`, name, status: 'missing', receivedAt: null });
   }
 
   const saved = openTitleStore(file).get(created.title.id);
-  assert.deepEqual(saved.documents, names.map((name) => ({ name, status: 'missing', receivedAt: null })));
+  assert.deepEqual(saved.documents, names.map((name, index) => ({ id: `D-${index + 1}`, name, status: 'missing', receivedAt: null })));
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8'))[0].documents, saved.documents);
 });
 
@@ -96,7 +100,7 @@ test('unit:title-order-documents marks one document received and persists its ti
   assert.equal(received.title.documents[0].name, 'Warranty deed');
   assert.equal(received.title.documents[0].status, 'received');
   assert.equal(new Date(received.title.documents[0].receivedAt).toISOString(), received.title.documents[0].receivedAt);
-  assert.deepEqual(received.title.documents[1], { name: 'Loan payoff', status: 'missing', receivedAt: null });
+  assert.deepEqual(received.title.documents[1], { id: 'D-2', name: 'Loan payoff', status: 'missing', receivedAt: null });
 
   const saved = openTitleStore(file).get(created.title.id);
   assert.deepEqual(saved, received.title);

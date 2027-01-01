@@ -1,2 +1,4 @@
 .mainworks/
 data/
+node_modules/
+test-results/
