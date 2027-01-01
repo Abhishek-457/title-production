@@ -171,6 +171,7 @@ try {
 
     for (const [name, path, heading, expectedStatus] of [
       ['detail', `/titles/${expected[0].id}`, expected[0].property, 200],
+      ['counties', '/counties', 'County records sources', 200],
       ['import', '/import', 'Import title orders', 200],
       ['not-found', '/missing-page', 'Page not found', 404],
     ]) {
