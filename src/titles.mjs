@@ -1,66 +1,13 @@
-import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, extname, join } from 'node:path';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const defaultTitlesFile = fileURLToPath(new URL('../data/titles.json', import.meta.url));
-export const maxDocumentFileSize = 10 * 1024 * 1024;
-export const defaultDocumentChecklist = ['Order package', 'Search package', 'Commitment', 'Closing'];
-
-const documentFileTypes = new Map([
-  ['.pdf', 'application/pdf'],
-  ['.png', 'image/png'],
-  ['.jpg', 'image/jpeg'],
-  ['.jpeg', 'image/jpeg'],
-]);
 
 const textOrNull = (value) => (typeof value === 'string' ? value.trim() || null : null);
 export const titleStatuses = ['open', 'search', 'exam', 'curative', 'clear', 'complete'];
 
 const normalize = (value) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
-
-export const buildDocumentChecklist = (title) => defaultDocumentChecklist.map((name) => {
-  const match = (title?.documents ?? []).find((document) => (
-    typeof document?.name === 'string' && normalize(document.name) === normalize(name)
-  ));
-  return { name, status: match?.status === 'received' ? 'received' : 'missing' };
-});
-
-const checklistIndex = (documents, name) => documents.findIndex((document) => (
-  typeof document?.name === 'string' && normalize(document.name) === normalize(name)
-));
-
-export const listDocumentItems = (title) => {
-  const documents = title?.documents ?? [];
-  const required = defaultDocumentChecklist.map((name) => {
-    const index = checklistIndex(documents, name);
-    const document = index >= 0 ? documents[index] : null;
-    return {
-      name,
-      status: document?.status === 'received' ? 'received' : 'missing',
-      receivedAt: document?.receivedAt ?? null,
-      file: document?.file ?? null,
-      index: index >= 0 ? index : null,
-      required: true,
-    };
-  });
-  const extras = documents
-    .map((document, index) => ({ document, index }))
-    .filter(({ document }) => !defaultDocumentChecklist.some((name) => (
-      typeof document?.name === 'string' && normalize(document.name) === normalize(name)
-    )))
-    .map(({ document, index }) => ({
-      name: document.name,
-      status: document.status === 'received' ? 'received' : 'missing',
-      receivedAt: document.receivedAt ?? null,
-      file: document.file ?? null,
-      index,
-      required: false,
-    }));
-  return [...required, ...extras];
-};
-
-export const missingDocumentCount = (title) => listDocumentItems(title).filter((item) => item.status === 'missing').length;
 
 const amountField = (value, label) => {
   if (value === undefined || value === null || (typeof value === 'string' && value.trim() === '')) return { value: null };
@@ -181,7 +128,6 @@ const highestNumber = (values, pattern) => values.reduce((highest, value) => {
 
 export const openTitleStore = (filePath = defaultTitlesFile) => {
   const titles = readTitles(filePath);
-  const documentsDirectory = `${filePath}.files`;
 
   const nextId = () => `T-${highestNumber(titles.map((title) => title?.id), /^T-(\d+)$/) + 1}`;
   const nextFileNumber = () => `TP-${String(highestNumber(titles.map((title) => title?.fileNumber), /^TP-(\d+)$/) + 1).padStart(4, '0')}`;
@@ -228,62 +174,6 @@ export const openTitleStore = (filePath = defaultTitlesFile) => {
     document.receivedAt = new Date().toISOString();
     persist();
     return { title };
-  };
-
-  const uploadDocument = (id, input) => {
-    const title = titles.find((entry) => entry?.id === id);
-    if (!title) return null;
-    const fileName = typeof input?.fileName === 'string' ? input.fileName.split(/[\\/]/).pop().trim() : '';
-    const extension = extname(fileName).toLowerCase();
-    const type = documentFileTypes.get(extension);
-    if (!type) return { error: 'Choose a PDF, PNG, JPG, or JPEG file.' };
-    if (!Buffer.isBuffer(input?.data) || input.data.length === 0) return { error: 'Choose a file to upload.' };
-    if (input.data.length > maxDocumentFileSize) return { error: 'Files must be 10 MB or smaller.' };
-
-    title.documents ??= [];
-    const explicitName = typeof input?.documentName === 'string' ? input.documentName.trim() : '';
-    const name = explicitName || fileName.slice(0, -extension.length) || fileName;
-    const existing = title.documents.find((entry) => typeof entry?.name === 'string' && normalize(entry.name) === normalize(name));
-    const document = existing ?? { id: nextDocumentId(title), name, status: 'missing', receivedAt: null };
-    const previousStorageName = document.file?.storageName;
-    const storageName = `${randomUUID()}${extension}`;
-    mkdirSync(documentsDirectory, { recursive: true });
-    writeFileSync(join(documentsDirectory, storageName), input.data, { flag: 'wx' });
-    if (!existing) title.documents.push(document);
-    document.status = 'received';
-    document.receivedAt = new Date().toISOString();
-    document.file = { name: fileName, size: input.data.length, type, storageName };
-    title.activity ??= [];
-    title.activity.push({ type: 'document-upload', at: document.receivedAt, note: `${document.name}: ${fileName}` });
-    persist();
-    if (previousStorageName) rmSync(join(documentsDirectory, previousStorageName), { force: true });
-    return { title, document };
-  };
-
-  const readDocumentFile = (id, index) => {
-    const document = titles.find((entry) => entry?.id === id)?.documents?.[index];
-    if (!document?.file) return null;
-    try {
-      return { file: document.file, data: readFileSync(join(documentsDirectory, document.file.storageName)) };
-    } catch (error) {
-      if (error.code === 'ENOENT') return null;
-      throw error;
-    }
-  };
-
-  const deleteDocumentFile = (id, index) => {
-    const title = titles.find((entry) => entry?.id === id);
-    const document = title?.documents?.[index];
-    if (!document?.file) return null;
-    const { storageName, name: fileName } = document.file;
-    delete document.file;
-    document.status = 'missing';
-    document.receivedAt = null;
-    title.activity ??= [];
-    title.activity.push({ type: 'document-delete', at: new Date().toISOString(), note: `${document.name}: ${fileName}` });
-    persist();
-    rmSync(join(documentsDirectory, storageName), { force: true });
-    return { title, document };
   };
 
   const recordExtraction = (id, index, extraction, activity) => {
@@ -372,9 +262,6 @@ export const openTitleStore = (filePath = defaultTitlesFile) => {
     complete: (id) => changeStatus(id, 'complete')?.title ?? null,
     addDocument,
     receiveDocument,
-    uploadDocument,
-    readDocumentFile,
-    deleteDocumentFile,
     recordExtraction,
     acceptExtraction,
     rejectExtraction,
