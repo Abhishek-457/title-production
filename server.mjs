@@ -130,30 +130,6 @@ const detailPage = (title, sources) => {
   const moreDocuments = documents.length - 5;
   const content = `
   <section class="card">
-    <div class="current"><h2>Current status</h2>${statusBadge(title.status)}</div>
-    <form id="status-form" class="form-grid">
-      <label>Move to
-        <select name="status">${titleStatuses.map((status) => `<option value="${status}"${status === title.status ? ' selected' : ''}>${transactionLabel(status)}</option>`).join('')}</select>
-      </label>
-      <label>Note<input name="note" placeholder="What happened?"></label>
-      <button type="submit">Save status</button>
-      <p class="error" id="error" role="status"></p>
-    </form>
-  </section>
-  <section id="documents">
-    <h2>Documents</h2>
-    <form id="add-document-form" class="form-grid">
-      <label>Document name<input name="name" placeholder="Warranty deed" required></label>
-      <label class="wide">Document text<textarea name="text" rows="4" placeholder="Paste the document text to extract fields"></textarea></label>
-      <label class="wide">Upload a text file<input type="file" name="file" id="document-file" accept=".txt,.md,text/plain"></label>
-      <button type="submit">Add document</button>
-      <p class="error" id="document-error" role="status"></p>
-    </form>
-    <p class="status-message" id="extraction-status" role="status" aria-live="polite"></p>
-    ${documents.length ? `<ul class="documents" id="documents-list">${documentRows}</ul>${moreDocuments > 0 ? `<template id="more-documents">${moreDocumentRows}</template>
-    <button type="button" class="text-button" id="toggle-documents" aria-expanded="false">Show ${moreDocuments} more</button>` : ''}` : '<p class="empty-state">No documents yet.</p>'}
-  </section>
-  <section class="card">
     <h2>Details</h2>
     <dl>
       ${detailRow('File number', title.fileNumber)}
@@ -168,6 +144,31 @@ const detailPage = (title, sources) => {
       ${detailRow('Sales price', title.salesPrice, 'salesPrice')}
       ${detailRow('Closing date', title.closingDate, 'closingDate')}
     </dl>
+  </section>
+  <section class="card">
+    <div class="current"><h2>Current status</h2>${statusBadge(title.status)}</div>
+    <form id="status-form" class="form-grid">
+      <label>Move to
+        <select name="status">${titleStatuses.map((status) => `<option value="${status}"${status === title.status ? ' selected' : ''}>${transactionLabel(status)}</option>`).join('')}</select>
+      </label>
+      <label>Note<input name="note" placeholder="What happened?"></label>
+      <button type="submit">Save status</button>
+      <p class="error" id="error" role="status"></p>
+    </form>
+  </section>
+  <section id="documents">
+    <h2>Documents</h2>
+    ${documents.length ? `<ul class="documents" id="documents-list">${documentRows}</ul>${moreDocuments > 0 ? `<template id="more-documents">${moreDocumentRows}</template>
+    <button type="button" class="text-button" id="toggle-documents" aria-expanded="false">Show ${moreDocuments} more</button>` : ''}` : '<p class="empty-state">No documents yet.</p>'}
+    <p class="status-message" id="extraction-status" role="status" aria-live="polite"></p>
+    <h3 class="subsection-title">Add a document</h3>
+    <form id="add-document-form" class="form-grid">
+      <label>Document name<input name="name" placeholder="Warranty deed" required></label>
+      <label class="wide">Document text<textarea name="text" rows="4" placeholder="Paste the document text to extract fields"></textarea></label>
+      <label class="wide">Upload a text file<input type="file" name="file" id="document-file" accept=".txt,.md,text/plain"></label>
+      <button type="submit">Add document</button>
+      <p class="error" id="document-error" role="status"></p>
+    </form>
   </section>
   <section>
     <h2>County sources</h2>
@@ -496,6 +497,18 @@ const countyPage = (county = '', savedName = '', orderId = '') => {
   const content = `
   ${order ? `<p class="back-link"><a href="/titles/${escape(order.id)}">← Back to order</a></p>` : ''}
   <section class="card">
+    <h2>${county ? `${escape(county)} County sources` : 'All sources'}</h2>
+    <form class="filter" method="get" action="/counties">
+      ${order ? `<input type="hidden" name="order" value="${escape(order.id)}">` : ''}
+      <label>County filter<input name="county" value="${escape(county)}" placeholder="Travis"></label>
+      <button type="submit">Filter</button>
+      ${county ? `<a class="clear-filter" href="${escape(clearHref)}">Clear</a>` : ''}
+    </form>
+    ${saved ? `<p class="confirmation" id="source-saved" role="status">Saved ${escape(saved.name)} for ${escape(saved.county)} County.</p>` : ''}
+    ${rows ? `<ul class="sources" id="directory-source-list">${rows}</ul>${more > 0 ? `<template id="more-directory-sources">${moreRows}</template>
+    <button type="button" class="text-button" id="toggle-directory-sources" aria-expanded="false">Show ${more} more</button>` : ''}` : `<p class="empty-state">${county ? 'No sources saved for this county yet.' : 'No county sources yet.'}</p>`}
+  </section>
+  <section class="card">
     <h2>Add or update a source</h2>
     <form id="source-form" class="form-grid">
       <label>County<input name="county" required></label>
@@ -506,18 +519,6 @@ const countyPage = (county = '', savedName = '', orderId = '') => {
       <button type="submit" class="wide">Save source</button>
       <p class="error" id="error" role="status"></p>
     </form>
-  </section>
-  <section class="card">
-    <h2>${county ? `${escape(county)} County sources` : 'All sources'}</h2>
-    <form class="filter" method="get" action="/counties">
-      ${order ? `<input type="hidden" name="order" value="${escape(order.id)}">` : ''}
-      <label>County filter<input name="county" value="${escape(county)}" placeholder="Travis"></label>
-      <button type="submit">Filter</button>
-      ${county ? `<a class="clear-filter" href="${escape(clearHref)}">Clear</a>` : ''}
-    </form>
-    ${saved ? `<p class="confirmation" id="source-saved" role="status">Saved ${escape(saved.name)} for ${escape(saved.county)} County.</p>` : ''}
-    ${rows ? `<ul class="sources" id="directory-source-list">${rows}</ul>${more > 0 ? `<template id="more-directory-sources">${moreRows}</template>
-    <button type="button" class="text-button" id="toggle-directory-sources" aria-expanded="false">Show ${more} more</button>` : ''}` : `<p class="empty-state">${county ? 'No sources saved for this county yet.' : 'No county sources yet. Add the first source above.'}</p>`}
   </section>
 `;
   const script = `
@@ -678,18 +679,19 @@ const homePage = () => {
 const importPage = () => {
   const content = `
   <section class="card">
+    <h2>Import CSV</h2>
+    <form id="import-form" class="form-grid">
+      <label class="wide" for="csv">CSV orders</label>
+      <textarea class="wide" id="csv" name="csv" rows="6" required>${CSV_TEMPLATE}</textarea>
+      <button type="submit">Import orders</button>
+      <p class="error" id="error" role="status"></p>
+    </form>
+  </section>
+  <section class="card">
     <h2>CSV template</h2>
     <p>Use this header and one order per row.</p>
     <pre id="csv-template">${CSV_TEMPLATE}</pre>
     <p>Property and county are required. Transaction type is purchase or refinance. Amounts are numbers of 0 or more. Closing date uses YYYY-MM-DD. Leave optional fields blank.</p>
-  </section>
-  <section class="card">
-    <form id="import-form" class="form-grid">
-      <label class="wide" for="csv">CSV orders</label>
-      <textarea class="wide" id="csv" name="csv" rows="10" required>${CSV_TEMPLATE}</textarea>
-      <button type="submit">Import orders</button>
-      <p class="error" id="error" role="status"></p>
-    </form>
   </section>
 
 `;

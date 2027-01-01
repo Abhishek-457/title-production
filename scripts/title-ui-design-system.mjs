@@ -136,12 +136,32 @@ const checkPage = async ({ browser, width, name, path, heading, expectedStatus }
       assert.equal(facts.rows.filter(([label, value]) => label === 'County' && value === 'Travis County').length, 1, `the detail page shows the county once at ${width}px`);
       assert.equal(facts.rows.filter(([label, value]) => label === 'File number' && value === title.fileNumber).length, 1, `the detail page shows the file number once at ${width}px`);
       assert.ok(text.includes('Travis County Clerk'), `the detail page shows the county source at ${width}px`);
+      if (width === 1280) {
+        const fold = await page.evaluate(() => {
+          const details = [...document.querySelectorAll('main section')].find((section) => section.querySelector('dl'));
+          const documentRow = document.querySelector('#documents-list li.document-entry');
+          return {
+            detailsBottom: details?.getBoundingClientRect().bottom ?? Infinity,
+            documentBottom: documentRow?.getBoundingClientRect().bottom ?? Infinity,
+          };
+        });
+        assert.ok(fold.detailsBottom < layout.viewportHeight, `the order details are above the fold at ${width}px: ${fold.detailsBottom}`);
+        assert.ok(fold.documentBottom < layout.viewportHeight, `the first document is above the fold at ${width}px: ${fold.documentBottom}`);
+      }
     }
     if (name === 'import') {
       assert.equal(await page.locator('textarea#csv').count(), 1, `the import page shows the CSV field at ${width}px`);
+      if (width === 1280) {
+        const fold = await page.evaluate(() => document.querySelector('#import-form button[type="submit"]')?.getBoundingClientRect().bottom ?? Infinity);
+        assert.ok(fold < layout.viewportHeight, `the Import orders button is above the fold at ${width}px: ${fold}`);
+      }
     }
     if (name === 'counties') {
       assert.ok((await page.locator('main').innerText()).includes('Travis County Clerk'), `the county directory lists the saved source at ${width}px`);
+      if (width === 1280) {
+        const fold = await page.evaluate(() => document.querySelector('#directory-source-list li.directory-source')?.getBoundingClientRect().bottom ?? Infinity);
+        assert.ok(fold < layout.viewportHeight, `the first county source is above the fold at ${width}px: ${fold}`);
+      }
     }
 
     await page.screenshot({ path: join(output, `${width}-${name}.png`), fullPage: true });
