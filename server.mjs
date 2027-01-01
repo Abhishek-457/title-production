@@ -3,11 +3,11 @@ import { readFileSync } from 'node:fs';
 import { CSV_TEMPLATE, importTitleOrders } from './src/title-import.mjs';
 import { acceptExtraction, extractDocument, extractionFieldLabels, openModelConfig, rejectExtraction } from './src/title-extraction.mjs';
 import { openCountySourceStore } from './src/county-sources.mjs';
-import { filterTitles, openTitleStore, titleStatuses, validateTitleFilters } from './src/titles.mjs';
+import { buildDocumentChecklist, defaultDocumentChecklist, filterTitles, listDocumentItems, maxDocumentFileSize, missingDocumentCount, openTitleStore, titleStatuses, validateTitleFilters } from './src/titles.mjs';
 import { appShell, escapeHtml as escape } from './src/ui.mjs';
 
 const port = Number(process.env.PORT || process.env.MAINWORKS_E2E_SERVE_PORT || 43911);
-const store = openTitleStore();
+const store = openTitleStore(process.env.TITLE_DATA_FILE || undefined);
 const modelConfig = openModelConfig();
 const countySources = openCountySourceStore();
 const styles = readFileSync(new URL('./public/styles.css', import.meta.url));
@@ -27,11 +27,41 @@ const readJson = (request) => new Promise((resolve) => {
   });
 });
 
+const readUpload = async (request) => {
+  const contentType = request.headers['content-type'] ?? '';
+  if (!contentType.startsWith('multipart/form-data;')) return { error: 'Choose a file to upload.' };
+  const chunks = [];
+  let size = 0;
+  let oversized = false;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > maxDocumentFileSize + 1024 * 1024) oversized = true;
+    else chunks.push(chunk);
+  }
+  if (oversized) return { error: 'Files must be 10 MB or smaller.' };
+  try {
+    const form = await new Request('http://127.0.0.1', {
+      method: 'POST',
+      headers: { 'content-type': contentType },
+      body: Buffer.concat(chunks),
+    }).formData();
+    const file = form.get('file');
+    if (!file || typeof file === 'string') return { error: 'Choose a file to upload.' };
+    return {
+      documentName: form.get('documentName'),
+      fileName: file.name,
+      data: Buffer.from(await file.arrayBuffer()),
+    };
+  } catch {
+    return { error: 'Choose a file to upload.' };
+  }
+};
+
 const transactionLabel = (type) => (type ? `${type.charAt(0).toUpperCase()}${type.slice(1)}` : '');
 const statusBadge = (status) => `<span class="badge status-${escape(status)}">${escape(transactionLabel(status))}</span>`;
 
 const orderRow = (title) => {
-  const missing = (title.documents ?? []).filter((document) => document.status === 'missing').length;
+  const missing = missingDocumentCount(title);
   return `<li class="order">
   <div class="order-main">
     <a class="file-number" href="/titles/${escape(title.id)}">${escape(title.fileNumber ?? '')}</a>
@@ -50,10 +80,14 @@ const activityTitle = (entry) => {
   if (entry.action === 'extraction') return 'AI extraction';
   if (entry.action === 'acceptance') return 'Fields accepted';
   if (entry.action === 'rejection') return 'Fields rejected';
+  if (entry.type === 'document-upload') return 'Document uploaded';
+  if (entry.type === 'document-delete') return 'Document deleted';
   return transactionLabel(entry.status);
 };
 const activityRow = (entry) => `<li class="activity-entry"><div class="activity-meta"><strong>${escape(activityTitle(entry))}</strong><time datetime="${escape(entry.at)}">${escape(entry.at)}</time></div>${entry.note ? `<p class="note">${escape(entry.note)}</p>` : ''}</li>`;
 
+const fileSize = (bytes) => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.ceil(bytes / 1024))} KB`;
+const fileTypeLabel = (type) => ({ 'application/pdf': 'PDF', 'image/png': 'PNG', 'image/jpeg': 'JPEG' }[type] ?? type);
 const confidenceLabel = (value) => `${Math.round(Number(value ?? 0) * 100)}%`;
 
 const extractionFieldRow = (field, index) => {
@@ -97,14 +131,34 @@ const extractionPanel = (document, index) => {
     </div>`;
 };
 
-const documentRow = (document, index) => {
-  const hasText = typeof document.text === 'string' && document.text.trim().length > 0;
-  return `<li class="document-entry">
-    <div class="activity-meta"><strong>${escape(document.name)}</strong><span>${document.status === 'received' ? 'Received' : 'Missing'}</span></div>
-    ${document.receivedAt ? `<time datetime="${escape(document.receivedAt)}">${escape(document.receivedAt)}</time>` : `<form class="receive-document" data-index="${index}"><button type="submit" class="secondary">Mark received</button></form>`}
-    ${hasText ? `<div class="document-extract"><span class="meta">Document text ready</span><form class="extract-document" data-index="${index}"><button type="submit">Extract with AI</button></form></div>` : ''}
-    ${extractionPanel(document, index)}
-  </li>`;
+const documentItemRow = (item, titleId, document) => {
+  const received = item.status === 'received';
+  const status = received ? 'received' : 'missing';
+  const statusLabel = received ? 'Received' : 'Missing';
+  const file = item.file;
+  const hasText = typeof document?.text === 'string' && document.text.trim().length > 0;
+  const extraction = document?.extraction ?? null;
+  const content = file
+    ? `<div class="document-file">
+        <span class="document-filename">${escape(file.name)}</span>
+        <span class="document-meta">${escape(fileTypeLabel(file.type))} · ${fileSize(file.size)} · Uploaded <time datetime="${escape(item.receivedAt)}">${escape((item.receivedAt ?? '').slice(0, 10))}</time></span>
+      </div>
+      <div class="document-actions">
+        <a class="button secondary" href="/api/titles/${escape(titleId)}/documents/${item.index}/file" target="_blank" rel="noopener">Preview</a>
+        <a class="button secondary" href="/api/titles/${escape(titleId)}/documents/${item.index}/file?download=1" download>Download</a>
+        <form class="delete-document" data-index="${item.index}"><button type="submit" class="danger" aria-label="Delete ${escape(item.name)} file">Delete</button><span class="row-error" role="status" aria-live="polite"></span></form>
+      </div>`
+    : item.receivedAt
+      ? `<time datetime="${escape(item.receivedAt)}">${escape(item.receivedAt)}</time>`
+      : `<div class="document-actions">
+        <button type="button" class="secondary upload-document" data-document-name="${escape(item.name)}">Upload file</button>
+        ${item.index !== null ? `<form class="receive-document" data-index="${item.index}"><button type="submit" class="text-button">Mark received</button></form>` : ''}
+      </div>`;
+  const extract = item.index !== null && hasText
+    ? `<div class="document-extract"><span class="meta">Document text ready</span><form class="extract-document" data-index="${item.index}"><button type="submit">Extract with AI</button></form></div>`
+    : '';
+  const panel = item.index !== null && extraction ? extractionPanel(document, item.index) : '';
+  return `<li class="document-entry"><div class="document-head"><strong>${escape(item.name)}</strong><span class="document-status ${status}">${statusLabel}</span></div>${content}${extract}${panel}</li>`;
 };
 
 const detailPage = (title, sources) => {
@@ -124,10 +178,13 @@ const detailPage = (title, sources) => {
   </li>`).join('\n');
   const moreSources = sources.length - 5;
   const countyDirectoryHref = `/counties?county=${encodeURIComponent(title.county)}&order=${encodeURIComponent(title.id)}`;
-  const documents = title.documents ?? [];
-  const documentRows = documents.slice(0, 5).map(documentRow).join('\n');
-  const moreDocumentRows = documents.slice(5).map((document, index) => documentRow(document, index + 5)).join('\n');
-  const moreDocuments = documents.length - 5;
+  const items = listDocumentItems(title);
+  const checklist = buildDocumentChecklist(title);
+  const receivedRequired = checklist.filter((item) => item.status === 'received').length;
+  const documentFor = (item) => item.index === null ? null : (title.documents ?? [])[item.index];
+  const documentRows = items.slice(0, 5).map((item) => documentItemRow(item, title.id, documentFor(item))).join('\n');
+  const moreDocumentRows = items.slice(5).map((item) => documentItemRow(item, title.id, documentFor(item))).join('\n');
+  const moreDocuments = items.length - 5;
   const content = `
   <section class="card">
     <h2>Details</h2>
@@ -157,17 +214,22 @@ const detailPage = (title, sources) => {
     </form>
   </section>
   <section id="documents">
-    <h2>Documents</h2>
-    ${documents.length ? `<ul class="documents" id="documents-list">${documentRows}</ul>${moreDocuments > 0 ? `<template id="more-documents">${moreDocumentRows}</template>
-    <button type="button" class="text-button" id="toggle-documents" aria-expanded="false">Show ${moreDocuments} more</button>` : ''}` : '<p class="empty-state">No documents yet.</p>'}
+    <div class="section-head">
+      <h2>Document checklist</h2>
+      <span class="checklist-summary">${receivedRequired} of ${checklist.length} required received</span>
+    </div>
+    <p class="section-note">Upload a PDF, PNG, JPG or JPEG up to 10 MB, or add a missing document by name. A matching checklist item becomes received.</p>
+    <ul class="documents" id="documents-list">${documentRows}</ul>${moreDocuments > 0 ? `<template id="more-documents">${moreDocumentRows}</template>
+    <button type="button" class="text-button" id="toggle-documents" aria-expanded="false">Show ${moreDocuments} more</button>` : ''}
     <p class="status-message" id="extraction-status" role="status" aria-live="polite"></p>
-    <h3 class="subsection-title">Add a document</h3>
-    <form id="add-document-form" class="form-grid">
-      <label>Document name<input name="name" placeholder="Warranty deed" required></label>
-      <label class="wide">Document text<textarea name="text" rows="4" placeholder="Paste the document text to extract fields"></textarea></label>
-      <label class="wide">Upload a text file<input type="file" name="file" id="document-file" accept=".txt,.md,text/plain"></label>
+    <h3 class="subsection-title">Add or upload a document</h3>
+    <form id="document-form" class="form-grid" enctype="multipart/form-data">
+      <label>Document name<input name="documentName" list="checklist-names" placeholder="Order package"></label>
+      <datalist id="checklist-names">${defaultDocumentChecklist.map((name) => `<option value="${escape(name)}"></option>`).join('')}</datalist>
+      <label>File<input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.txt,.md"></label>
+      <label class="wide">Document text<textarea name="text" rows="4" placeholder="Paste document text to extract fields with AI"></textarea></label>
       <button type="submit">Add document</button>
-      <p class="error" id="document-error" role="status"></p>
+      <p class="error" id="document-error" role="status" aria-live="polite"></p>
     </form>
   </section>
   <section>
@@ -194,13 +256,27 @@ const detailPage = (title, sources) => {
     const body = await response.json().catch(() => ({}));
     error.textContent = body.error ?? 'Choose a listed status and save again.';
   });
-  const documentForm = document.getElementById('add-document-form');
+  const documentForm = document.getElementById('document-form');
   const documentError = document.getElementById('document-error');
+  const fileInput = documentForm.elements.file;
+  const documentNameInput = documentForm.elements.documentName;
+  const documentButton = documentForm.querySelector('button[type="submit"]');
+  const syncDocumentButton = () => { documentButton.textContent = fileInput.files.length ? 'Upload document' : 'Add document'; };
   const extractionStatus = document.getElementById('extraction-status');
   const showExtractionStatus = (message, isError = false) => {
     extractionStatus.textContent = message;
     extractionStatus.className = isError ? 'status-message error' : 'status-message';
   };
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files[0] ?? null;
+    documentError.textContent = '';
+    if (file && (/\.(txt|md)$/i.test(file.name) || file.type.startsWith('text/'))) {
+      documentForm.elements.text.value = await file.text();
+      if (!documentNameInput.value.trim()) documentNameInput.value = file.name.replace(/\.[^.]+$/, '');
+    }
+    syncDocumentButton();
+  });
+  syncDocumentButton();
   const updateDetails = (title) => {
     const property = document.getElementById('order-property');
     if (property) property.textContent = title.property;
@@ -238,7 +314,11 @@ const detailPage = (title, sources) => {
           ? 'Fields accepted'
           : entry.action === 'rejection'
             ? 'Fields rejected'
-            : entry.status ? entry.status.charAt(0).toUpperCase() + entry.status.slice(1) : '';
+            : entry.type === 'document-upload'
+              ? 'Document uploaded'
+              : entry.type === 'document-delete'
+                ? 'Document deleted'
+                : entry.status ? entry.status.charAt(0).toUpperCase() + entry.status.slice(1) : '';
       const time = document.createElement('time');
       time.dateTime = entry.at ?? '';
       time.textContent = entry.at ?? '';
@@ -284,28 +364,42 @@ const detailPage = (title, sources) => {
   documentForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     documentError.textContent = '';
-    const data = { name: documentForm.elements.name.value, text: documentForm.elements.text.value };
-    const response = await fetch('/api/titles/${escape(title.id)}/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
+    const name = documentNameInput.value.trim();
+    const text = documentForm.elements.text.value.trim();
+    const file = fileInput.files[0] ?? null;
+    const isTextFile = Boolean(file && (/\.(txt|md)$/i.test(file.name) || file.type.startsWith('text/')));
+    const hasBinaryFile = Boolean(file && !isTextFile);
+    if (!name && !file && !text) { documentError.textContent = 'Add a document name or choose a file.'; return; }
+    documentButton.disabled = true;
+    documentButton.textContent = hasBinaryFile ? 'Uploading…' : 'Adding…';
+    const response = hasBinaryFile
+      ? await fetch('/api/titles/${escape(title.id)}/documents/upload', { method: 'POST', body: new FormData(documentForm) })
+      : await fetch('/api/titles/${escape(title.id)}/documents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, text }) });
     if (response.ok) { location.reload(); return; }
     const body = await response.json().catch(() => ({}));
-    documentError.textContent = body.error ?? 'Add a document name and try again.';
+    documentError.textContent = body.error ?? 'Save the document and try again.';
+    documentButton.disabled = false;
+    syncDocumentButton();
   });
-  const documentFile = document.getElementById('document-file');
-  if (documentFile) {
-    documentFile.addEventListener('change', async () => {
-      const file = documentFile.files?.[0];
-      if (!file) return;
-      if (!/\.(txt|md)$/i.test(file.name) && !file.type.startsWith('text/')) {
-        documentError.textContent = 'Choose a text file.';
-        documentFile.value = '';
-        return;
-      }
-      documentError.textContent = '';
-      documentForm.elements.text.value = await file.text();
-      if (!documentForm.elements.name.value.trim()) documentForm.elements.name.value = file.name.replace(/\.[^.]+$/, '');
-    });
-  }
+  document.addEventListener('click', (event) => {
+    const choose = event.target.closest('button.upload-document');
+    if (!choose) return;
+    documentNameInput.value = choose.dataset.documentName;
+    documentForm.scrollIntoView({ block: 'nearest' });
+    fileInput.focus();
+  });
   document.addEventListener('submit', async (event) => {
+    const deleted = event.target.closest('form.delete-document');
+    if (deleted) {
+      event.preventDefault();
+      const rowError = deleted.querySelector('.row-error');
+      if (rowError) rowError.textContent = '';
+      const response = await fetch('/api/titles/${escape(title.id)}/documents/' + deleted.dataset.index, { method: 'DELETE' });
+      if (response.ok) { location.reload(); return; }
+      const body = await response.json().catch(() => ({}));
+      if (rowError) rowError.textContent = body.error ?? 'The file was not deleted. Try again.';
+      return;
+    }
     const received = event.target.closest('form.receive-document');
     if (received) {
       event.preventDefault();
@@ -820,12 +914,53 @@ const server = createServer(async (request, response) => {
     return title ? sendJson(response, 200, { title }) : sendJson(response, 404, { error: 'No title order with that id.' });
   }
   const documents = /^\/api\/titles\/([^/]+)\/documents$/.exec(path);
+  if (request.method === 'GET' && documents) {
+    const title = store.get(documents[1]);
+    return title
+      ? sendJson(response, 200, {
+        documents: title.documents ?? [],
+        checklist: buildDocumentChecklist(title),
+        items: listDocumentItems(title),
+        missing: missingDocumentCount(title),
+      })
+      : sendJson(response, 404, { error: 'No title order with that id.' });
+  }
   if (request.method === 'POST' && documents) {
     const body = await readJson(request);
     const added = store.addDocument(documents[1], body?.name, body?.text);
     if (!added) return sendJson(response, 404, { error: 'No title order with that id.' });
     if (added.error) return sendJson(response, 400, { error: added.error });
     return sendJson(response, 201, { title: added.title });
+  }
+  const upload = /^\/api\/titles\/([^/]+)\/documents\/upload$/.exec(path);
+  if (request.method === 'POST' && upload) {
+    const input = await readUpload(request);
+    if (input.error) return sendJson(response, 400, { error: input.error });
+    const added = store.uploadDocument(upload[1], input);
+    if (!added) return sendJson(response, 404, { error: 'No title order with that id.' });
+    if (added.error) return sendJson(response, 400, { error: added.error });
+    return sendJson(response, 201, { title: added.title, document: added.document });
+  }
+  const documentFile = /^\/api\/titles\/([^/]+)\/documents\/(\d+)\/file$/.exec(path);
+  if (request.method === 'GET' && documentFile) {
+    const stored = store.readDocumentFile(documentFile[1], Number(documentFile[2]));
+    if (!stored) return sendJson(response, 404, { error: 'No uploaded file with that index.' });
+    const fallback = stored.file.name.replace(/[^\x20-\x7e]|["\\]/g, '_');
+    const disposition = url.searchParams.get('download') === '1' ? 'attachment' : 'inline';
+    response.writeHead(200, {
+      'content-type': stored.file.type,
+      'content-length': stored.data.length,
+      'content-disposition': `${disposition}; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(stored.file.name)}`,
+      'x-content-type-options': 'nosniff',
+    });
+    response.end(stored.data);
+    return;
+  }
+  const deleteDocument = /^\/api\/titles\/([^/]+)\/documents\/(\d+)$/.exec(path);
+  if (request.method === 'DELETE' && deleteDocument) {
+    const deleted = store.deleteDocumentFile(deleteDocument[1], Number(deleteDocument[2]));
+    if (!deleted) return sendJson(response, 404, { error: 'No uploaded file with that index.' });
+    return sendJson(response, 200, { title: deleted.title, document: deleted.document });
   }
   const extract = /^\/api\/titles\/([^/]+)\/documents\/(\d+)\/extract$/.exec(path);
   if (request.method === 'POST' && extract) {
