@@ -27,6 +27,34 @@ const dateField = (value) => {
   return { value: date };
 };
 
+export const validateTitleFilters = (input) => {
+  const source = input && typeof input === 'object' ? input : {};
+  const value = (key) => (typeof source[key] === 'string' ? source[key].trim() : '');
+  const status = value('status');
+  if (status && !titleStatuses.includes(status)) {
+    const labels = titleStatuses.map((value) => `${value.charAt(0).toUpperCase()}${value.slice(1)}`);
+    return { error: `Choose a valid status: ${labels.join(', ')}.` };
+  }
+  const closingBefore = value('closingBefore');
+  if (closingBefore && dateField(closingBefore).error) {
+    return { error: 'Closing before must be a date like 2026-12-31.' };
+  }
+  return { filters: { status, county: value('county'), closingBefore, q: value('q') } };
+};
+
+export const filterTitles = (titles, { status = '', county = '', closingBefore = '', q = '' } = {}) => {
+  const normalizedCounty = county.toLowerCase();
+  const normalizedQuery = q.toLowerCase();
+  return titles.filter((title) => (
+    (!status || title.status === status)
+    && (!normalizedCounty || String(title.county ?? '').trim().toLowerCase() === normalizedCounty)
+    && (!closingBefore || (typeof title.closingDate === 'string' && title.closingDate <= closingBefore))
+    && (!normalizedQuery || [title.fileNumber, title.property].some((value) => (
+      typeof value === 'string' && value.toLowerCase().includes(normalizedQuery)
+    )))
+  ));
+};
+
 const loanNumberField = (value) => {
   if (value === undefined || value === null || (typeof value === 'string' && !value.trim())) return { value: null };
   if (typeof value !== 'string') return { error: 'Loan number must be text.' };

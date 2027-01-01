@@ -35,6 +35,7 @@
       "traps": [
         "Title orders are saved in data/titles.json and survive a restart.",
         "The worklist lists each order with its file number, property and status; over five orders it shows five and a count that expands.",
+        "Optional status, county, inclusive closingBefore and file-number or property text filters preserve their values; invalid filters show an error and empty matches can be cleared.",
         "The order detail page shows the full order, current status and activity; over five activity entries it shows five and a count that expands.",
         "The detail page adds and receives documents; over five documents it shows five and a count that expands, and the worklist shows each order's missing-document count.",
         "The detail page accepts uploaded document text, extracts cited order fields with confidence, and lets a coordinator accept or reject each field; activity records the document id and model."
