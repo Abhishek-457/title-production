@@ -131,7 +131,7 @@
     {
       "kind": "command",
       "name": "the detail edit form is pre-filled with the current values",
-      "run": "node -e 'fetch(new URL(\"/titles/{{id}}\", process.env.TARGET_URL)).then(async (r) => { const html = await r.text(); const form = /<form id=\"edit-form\"[^>]*>([\\s\\S]*?)<\\/form>/.exec(html)?.[1]; const fields = [\"name=\\\"property\\\" value=\\\"900 Cedar Ave\\\"\", \"name=\\\"county\\\" value=\\\"Williamson\\\"\", \"<option value=\\\"refinance\\\" selected>\", \"name=\\\"buyer\\\" value=\\\"Avery Jordan\\\"\", \"name=\\\"seller\\\" value=\\\"Riley Smith\\\"\", \"name=\\\"lender\\\" value=\\\"Second Credit Union\\\"\", \"name=\\\"loanAmount\\\" value=\\\"375000.5\\\"\", \"name=\\\"salesPrice\\\" value=\\\"610000\\\"\", \"name=\\\"closingDate\\\" value=\\\"2027-02-28\\\"\"]; if (!r.ok || !form || !fields.every((field) => form.includes(field)) || !form.includes(\"Save details\")) process.exit(1); })'",
+      "run": "node -e 'fetch(new URL(\"/titles/{{id}}\", process.env.TARGET_URL)).then(async (r) => { const html = await r.text(); const details = /<section class=\"card\" id=\"details\">([\\s\\S]*?)<\\/section>/.exec(html)?.[1] ?? \"\"; const form = /<form id=\"edit-form\"[^>]*hidden[^>]*>([\\s\\S]*?)<\\/form>/.exec(details)?.[1]; const fields = [\"name=\\\"property\\\" value=\\\"900 Cedar Ave\\\"\", \"name=\\\"county\\\" value=\\\"Williamson\\\"\", \"<option value=\\\"refinance\\\" selected>\", \"name=\\\"buyer\\\" value=\\\"Avery Jordan\\\"\", \"name=\\\"seller\\\" value=\\\"Riley Smith\\\"\", \"name=\\\"lender\\\" value=\\\"Second Credit Union\\\"\", \"name=\\\"loanAmount\\\" value=\\\"375000.5\\\"\", \"name=\\\"salesPrice\\\" value=\\\"610000\\\"\", \"name=\\\"closingDate\\\" value=\\\"2027-02-28\\\"\"]; if (!r.ok || !details.includes(\">Edit details</button>\") || html.includes(\"<h2>Edit details</h2>\") || !form || !fields.every((field) => form.includes(field)) || !form.includes(\"Save details\")) process.exit(1); })'",
       "timeoutSeconds": 30
     },
     {
@@ -139,6 +139,14 @@
       "name": "open the existing order in a browser",
       "action": "open",
       "path": "/titles/{{id}}"
+    },
+    {
+      "kind": "browser",
+      "name": "open the edit form from the order details",
+      "action": "click",
+      "role": "button",
+      "text": "Edit details",
+      "exact": true
     },
     {
       "kind": "browser",
@@ -256,9 +264,9 @@
     },
     {
       "kind": "browser",
-      "name": "open the worklist after the browser save",
+      "name": "open the worklist filtered to the saved order",
       "action": "open",
-      "path": "/"
+      "path": "/?q={{fileNumber}}"
     },
     {
       "kind": "browser",
@@ -273,6 +281,13 @@
       "action": "expectText",
       "text": "Hays County · Refinance",
       "exact": true
+    },
+    {
+      "kind": "command",
+      "name": "the detail edit mode works at 390 and 1280 px with screenshots",
+      "run": "node e2e/title-order-edit.mjs",
+      "serial": true,
+      "timeoutSeconds": 180
     }
   ]
 }

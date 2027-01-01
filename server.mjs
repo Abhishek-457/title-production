@@ -130,9 +130,12 @@ const detailPage = (title, sources) => {
   const moreDocumentRows = documents.slice(5).map((document, index) => documentRow(document, index + 5)).join('\n');
   const moreDocuments = documents.length - 5;
   const content = `
-  <section class="card">
-    <h2>Details</h2>
-    <dl>
+  <section class="card" id="details">
+    <div class="current">
+      <h2>Details</h2>
+      <button type="button" class="secondary" id="edit-details">Edit details</button>
+    </div>
+    <dl id="details-list">
       ${detailRow('File number', title.fileNumber)}
       ${detailRow('County', `${title.county} County`, 'county')}
       ${detailRow('Parcel ID', title.parcelId, 'parcelId')}
@@ -145,6 +148,22 @@ const detailPage = (title, sources) => {
       ${detailRow('Sales price', title.salesPrice, 'salesPrice')}
       ${detailRow('Closing date', title.closingDate, 'closingDate')}
     </dl>
+    <form id="edit-form" class="form-grid" hidden>
+      ${editInput('Property', 'property', title.property, 'text', true)}
+      ${editInput('County', 'county', title.county, 'text', true)}
+      <label>Transaction type<select name="transactionType"><option value="">Not specified</option>${['purchase', 'refinance'].map((type) => `<option value="${type}"${type === title.transactionType ? ' selected' : ''}>${transactionLabel(type)}</option>`).join('')}</select></label>
+      ${editInput('Buyer', 'buyer', title.buyer)}
+      ${editInput('Seller', 'seller', title.seller)}
+      ${editInput('Lender', 'lender', title.lender)}
+      ${editInput('Loan amount', 'loanAmount', title.loanAmount, 'number')}
+      ${editInput('Sales price', 'salesPrice', title.salesPrice, 'number')}
+      ${editInput('Closing date', 'closingDate', title.closingDate, 'date')}
+      <div class="filter-actions wide">
+        <button type="submit">Save details</button>
+        <button type="button" class="secondary" id="cancel-edit">Cancel</button>
+      </div>
+      <p class="error" id="edit-error" role="status"></p>
+    </form>
   </section>
   <section class="card">
     <div class="current"><h2>Current status</h2>${statusBadge(title.status)}</div>
@@ -169,22 +188,6 @@ const detailPage = (title, sources) => {
       <label class="wide">Upload a text file<input type="file" name="file" id="document-file" accept=".txt,.md,text/plain"></label>
       <button type="submit">Add document</button>
       <p class="error" id="document-error" role="status"></p>
-    </form>
-  </section>
-  <section class="card">
-    <h2>Edit details</h2>
-    <form id="edit-form" class="form-grid">
-      ${editInput('Property', 'property', title.property, 'text', true)}
-      ${editInput('County', 'county', title.county, 'text', true)}
-      <label>Transaction type<select name="transactionType"><option value="">Not specified</option>${['purchase', 'refinance'].map((type) => `<option value="${type}"${type === title.transactionType ? ' selected' : ''}>${transactionLabel(type)}</option>`).join('')}</select></label>
-      ${editInput('Buyer', 'buyer', title.buyer)}
-      ${editInput('Seller', 'seller', title.seller)}
-      ${editInput('Lender', 'lender', title.lender)}
-      ${editInput('Loan amount', 'loanAmount', title.loanAmount, 'number')}
-      ${editInput('Sales price', 'salesPrice', title.salesPrice, 'number')}
-      ${editInput('Closing date', 'closingDate', title.closingDate, 'date')}
-      <button type="submit">Save details</button>
-      <p class="error" id="edit-error" role="status"></p>
     </form>
   </section>
   <section>
@@ -213,6 +216,23 @@ const detailPage = (title, sources) => {
   });
   const editForm = document.getElementById('edit-form');
   const editError = document.getElementById('edit-error');
+  const detailsList = document.getElementById('details-list');
+  const editButton = document.getElementById('edit-details');
+  const cancelEdit = document.getElementById('cancel-edit');
+  const orderHeading = document.getElementById('order-property');
+  let orderProperty = orderHeading ? orderHeading.textContent : '';
+  const setEditing = (editing) => {
+    detailsList.hidden = editing;
+    editForm.hidden = !editing;
+    editButton.hidden = editing;
+    if (orderHeading) orderHeading.textContent = editing ? 'Edit order details' : orderProperty;
+    if (editing) editForm.elements.property.focus();
+  };
+  editButton.addEventListener('click', () => setEditing(true));
+  cancelEdit.addEventListener('click', () => {
+    setEditing(false);
+    editButton.focus();
+  });
   editForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     editError.textContent = '';
@@ -230,8 +250,9 @@ const detailPage = (title, sources) => {
     extractionStatus.className = isError ? 'status-message error' : 'status-message';
   };
   const updateDetails = (title) => {
+    orderProperty = title.property;
     const property = document.getElementById('order-property');
-    if (property) property.textContent = title.property;
+    if (property && editForm.hidden) property.textContent = title.property;
     const values = {
       county: title.county ? title.county + ' County' : '—',
       parcelId: title.parcelId ?? '—',
