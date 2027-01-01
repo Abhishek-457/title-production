@@ -54,7 +54,6 @@ const activityTitle = (entry) => {
   return transactionLabel(entry.status);
 };
 const activityRow = (entry) => `<li class="activity-entry"><div class="activity-meta"><strong>${escape(activityTitle(entry))}</strong><time datetime="${escape(entry.at)}">${escape(entry.at)}</time></div>${entry.note ? `<p class="note">${escape(entry.note)}</p>` : ''}</li>`;
-const documentRow = (document, index) => `<li class="document-entry"><div class="activity-meta"><strong>${escape(document.name)}</strong><span>${document.status === 'received' ? 'Received' : 'Missing'}</span></div>${document.receivedAt ? `<time datetime="${escape(document.receivedAt)}">${escape(document.receivedAt)}</time>` : `<form class="receive-document" data-index="${index}"><button type="submit">Mark received</button></form>`}</li>`;
 
 const confidenceLabel = (value) => `${Math.round(Number(value ?? 0) * 100)}%`;
 
