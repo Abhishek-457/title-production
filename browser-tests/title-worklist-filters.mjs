@@ -82,6 +82,54 @@ try {
     assert.ok(initialLayout.firstOrderTop >= 0 && initialLayout.firstOrderBottom <= initialLayout.viewportHeight, `the first saved order stays above the fold at ${width}px: ${JSON.stringify(initialLayout)}`);
     await capturePage('worklist', false);
 
+    const assertAnchorClearsHeader = async (selector) => {
+      const result = await page.evaluate((targetSelector) => {
+        const header = document.querySelector('header.app-header');
+        const target = document.querySelector(targetSelector);
+        const margin = Number.parseFloat(getComputedStyle(target).scrollMarginTop);
+        target.scrollIntoView({ block: 'start', behavior: 'instant' });
+        return { margin, headerBottom: header.getBoundingClientRect().bottom, targetTop: target.getBoundingClientRect().top };
+      }, selector);
+      await page.waitForFunction((targetSelector) => {
+        const header = document.querySelector('header.app-header').getBoundingClientRect().bottom;
+        const target = document.querySelector(targetSelector).getBoundingClientRect().top;
+        return target >= header && target < header + 180;
+      }, selector);
+      assert.ok(result.margin >= 80, `${selector} defines a sticky-header scroll margin at ${width}px`);
+      return page.evaluate((targetSelector) => {
+        const headerBottom = document.querySelector('header.app-header').getBoundingClientRect().bottom;
+        const targetTop = document.querySelector(targetSelector).getBoundingClientRect().top;
+        return { headerBottom, targetTop };
+      }, selector);
+    };
+
+    await page.getByRole('link', { name: 'New order', exact: true }).click();
+    await page.waitForURL((url) => url.hash === '#new-order');
+    const newOrderPosition = await assertAnchorClearsHeader('#new-order');
+    const newOrderLabels = await page.evaluate(() => {
+      const headerBottom = document.querySelector('header.app-header').getBoundingClientRect().bottom;
+      return ['#new-order h2', '#new-order label:first-of-type'].map((selector) => document.querySelector(selector).getBoundingClientRect().top >= headerBottom);
+    });
+    assert.ok(newOrderPosition.targetTop >= newOrderPosition.headerBottom, `#new-order clears the sticky header at ${width}px`);
+    assert.ok(newOrderLabels.every(Boolean), `the Add a title order heading and property label clear the sticky header at ${width}px`);
+    await page.screenshot({ path: join(output, `${width}-new-order-anchor.png`) });
+
+    await page.evaluate(() => {
+      document.scrollingElement.style.scrollBehavior = 'auto';
+      document.scrollingElement.scrollTop = document.scrollingElement.scrollHeight;
+    });
+    await page.locator('.skip-link').focus();
+    await page.keyboard.press('Enter');
+    await page.waitForURL((url) => url.hash === '#main-content');
+    const mainPosition = await assertAnchorClearsHeader('#main-content');
+    const pageHeadingClearsHeader = await page.evaluate(() => {
+      const headerBottom = document.querySelector('header.app-header').getBoundingClientRect().bottom;
+      return document.querySelector('h1').getBoundingClientRect().top >= headerBottom;
+    });
+    assert.ok(mainPosition.targetTop >= mainPosition.headerBottom, `#main-content clears the sticky header at ${width}px`);
+    assert.ok(pageHeadingClearsHeader, `the page heading clears the sticky header after Skip to content at ${width}px`);
+    await page.goto(new URL('/', target).href, { waitUntil: 'networkidle' });
+
     await page.locator('details.filter-panel summary').click();
     const filters = page.locator('form.filters');
     await filters.locator('select[name="status"]').selectOption('open');

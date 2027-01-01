@@ -29,6 +29,7 @@ export const sharedStyles = `
   --space-4: 16px;
   --space-6: 24px;
   --space-8: 32px;
+  --sticky-header-offset: 96px;
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
@@ -135,11 +136,12 @@ h3 { font-size: var(--font-size-body); }
 }
 .page-heading { margin-bottom: var(--space-6); }
 .lede { margin: var(--space-2) 0 0; color: var(--color-muted); }
+#main-content, #new-order { scroll-margin-top: var(--sticky-header-offset); }
 
 .home-layout { display: grid; align-items: start; gap: var(--space-6); }
 .home-layout > .card { margin-bottom: 0; }
 .home-layout > #title-orders { order: -1; }
-.card, #documents {
+.card, #documents, .app-main > section {
   min-width: 0;
   margin-bottom: var(--space-6);
   padding: var(--space-6);
@@ -229,7 +231,7 @@ button.text-button:hover, .button.text-button:hover { background: var(--color-ac
 .filter-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .import-action { margin: 0 0 var(--space-4); }
 
-.orders, .activity, .documents { display: grid; margin: 0; padding: 0; list-style: none; }
+.orders, .activity, .documents, .sources { display: grid; margin: 0; padding: 0; list-style: none; }
 .order {
   display: flex;
   flex-wrap: wrap;
@@ -269,6 +271,24 @@ button.text-button:hover, .button.text-button:hover { background: var(--color-ac
 time, .document-entry time { color: var(--color-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 .document-entry time { display: block; margin-top: var(--space-1); }
 .receive-document { margin-top: var(--space-2); }
+.source, .directory-source { padding: var(--space-4) 0; border-top: 1px solid var(--color-border); }
+.source:first-child, .directory-source:first-child { border-top: 0; padding-top: 0; }
+.source:last-child, .directory-source:last-child { padding-bottom: 0; }
+.source-main { display: grid; gap: var(--space-1); min-width: 0; }
+.source-main a, .source a { overflow-wrap: anywhere; font-weight: 650; }
+.source p, .source-main p, .source-main span { margin: 0; color: var(--color-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.source-main .guidance, .source .guidance { color: var(--color-text); }
+.source-manage { margin: var(--space-4) 0 var(--space-2); }
+.next-action { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: var(--space-2) var(--space-4); border: 1px solid var(--color-accent); border-radius: var(--radius-sm); background: var(--color-accent); color: var(--color-raised); font-size: var(--font-size-sm); font-weight: 700; text-decoration: none; }
+.next-action:hover { border-color: var(--color-accent-hover); background: var(--color-accent-hover); color: var(--color-raised); }
+.back-links { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin-bottom: var(--space-4); }
+.back-links a { display: inline-flex; align-items: center; min-height: 40px; }
+form.filter { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2); margin-bottom: var(--space-4); }
+form.filter label { flex: 1 1 180px; }
+form.filter button { width: auto; }
+.clear-filter { display: inline-flex; align-items: center; min-height: 40px; }
+.confirmation { margin: 0 0 var(--space-4); color: var(--color-success); font-weight: 700; }
+.empty { margin: 0; padding: var(--space-6); border: 1px dashed var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-muted); text-align: center; }
 
 dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: var(--space-4); margin: 0; }
 dl div { min-width: 0; }
@@ -318,6 +338,7 @@ tbody tr:last-child td { border-bottom: 0; }
 }
 
 @media (max-width: 639px) {
+  :root { --sticky-header-offset: 128px; }
   .app-header-inner { align-items: stretch; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-4); }
   .brand { align-self: flex-start; }
   .app-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; margin-left: 0; }
